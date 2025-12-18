@@ -14,7 +14,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -31,6 +30,10 @@ class ReportsViewModel @Inject constructor(
     private val _projectsWithExpensesState = MutableStateFlow<UiState<List<ProjectWithExpenses>>>(UiState.Loading)
     val projectsWithExpensesState: StateFlow<UiState<List<ProjectWithExpenses>>> = _projectsWithExpensesState.asStateFlow()
     
+    init {
+        loadAllProjectsWithExpenses()
+    }
+    
     /**
      * Load all projects with their expenses for reports
      */
@@ -45,52 +48,63 @@ class ReportsViewModel @Inject constructor(
                 
                 _projectsWithExpensesState.value = UiState.Loading
                 
-                // Get all projects
-                val projectsResource = projectRepository.getAllProjects(userId).first()
-                
-                when (projectsResource) {
-                    is Resource.Success -> {
-                        val projects = projectsResource.data ?: emptyList()
-                        
-                        if (projects.isEmpty()) {
-                            _projectsWithExpensesState.value = UiState.Empty
-                            return@launch
+                // Get all projects - collect until we get a Success or Error
+                projectRepository.getAllProjects(userId).collect { projectsResource ->
+                    when (projectsResource) {
+                        is Resource.Loading -> {
+                            // Keep loading
                         }
-                        
-                        // For each project, get expenses
-                        val projectsWithExpenses = projects.map { project ->
-                            val expensesResource = expenseRepository.getExpensesByProject(project.projectId).first()
-                            val expenses = when (expensesResource) {
-                                is Resource.Success -> expensesResource.data ?: emptyList()
-                                else -> emptyList()
+                        is Resource.Success -> {
+                            val projects = projectsResource.data ?: emptyList()
+                            
+                            if (projects.isEmpty()) {
+                                _projectsWithExpensesState.value = UiState.Empty
+                                return@collect
                             }
                             
-                            val totalExpenses = expenses.sumOf { it.amount }
+                            // For each project, get expenses
+                            val projectsWithExpenses = mutableListOf<ProjectWithExpenses>()
                             
-                            // Group by category
-                            val categoryBreakdown = expenses
-                                .groupBy { it.category }
-                                .mapValues { (_, categoryExpenses) -> 
-                                    categoryExpenses.sumOf { it.amount } 
+                            for (project in projects) {
+                                var projectExpenses = emptyList<Expense>()
+                                
+                                expenseRepository.getExpensesByProject(project.projectId).collect { expensesResource ->
+                                    when (expensesResource) {
+                                        is Resource.Success -> {
+                                            projectExpenses = expensesResource.data ?: emptyList()
+                                        }
+                                        else -> {
+                                            projectExpenses = emptyList()
+                                        }
+                                    }
                                 }
+                                
+                                val totalExpenses = projectExpenses.sumOf { it.amount }
+                                
+                                // Group by category
+                                val categoryBreakdown = projectExpenses
+                                    .groupBy { it.category }
+                                    .mapValues { (_, categoryExpenses) -> 
+                                        categoryExpenses.sumOf { it.amount } 
+                                    }
+                                
+                                projectsWithExpenses.add(
+                                    ProjectWithExpenses(
+                                        project = project,
+                                        expenses = projectExpenses,
+                                        totalExpenses = totalExpenses,
+                                        categoryBreakdown = categoryBreakdown
+                                    )
+                                )
+                            }
                             
-                            ProjectWithExpenses(
-                                project = project,
-                                expenses = expenses,
-                                totalExpenses = totalExpenses,
-                                categoryBreakdown = categoryBreakdown
+                            _projectsWithExpensesState.value = UiState.Success(projectsWithExpenses.toList())
+                        }
+                        is Resource.Error -> {
+                            _projectsWithExpensesState.value = UiState.Error(
+                                projectsResource.message ?: "Failed to load projects"
                             )
                         }
-                        
-                        _projectsWithExpensesState.value = UiState.Success(projectsWithExpenses)
-                    }
-                    is Resource.Error -> {
-                        _projectsWithExpensesState.value = UiState.Error(
-                            projectsResource.message ?: "Failed to load projects"
-                        )
-                    }
-                    is Resource.Loading -> {
-                        _projectsWithExpensesState.value = UiState.Loading
                     }
                 }
             } catch (e: Exception) {
