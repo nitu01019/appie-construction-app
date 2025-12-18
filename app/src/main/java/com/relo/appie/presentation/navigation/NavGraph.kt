@@ -225,7 +225,10 @@ fun NavGraph(
         
         composable(Screen.AddProject.route) {
             AddProjectScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onProjectCreated = { 
+                    navController.popBackStack()
+                }
             )
         }
         
@@ -233,13 +236,17 @@ fun NavGraph(
         composable(Screen.WorkerList.route) {
             WorkerListScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) }
+                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) },
+                onNavigateToDetail = { workerId ->
+                    navController.navigate(Screen.WorkerDetail.createRoute(workerId))
+                }
             )
         }
         
         composable(Screen.AddWorker.route) {
             AddWorkerScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onWorkerCreated = { navController.popBackStack() }
             )
         }
         
@@ -253,15 +260,17 @@ fun NavGraph(
         // Expenses
         composable(Screen.AddExpense.route) {
             AddExpenseScreen(
-                projectId = null,
-                onNavigateBack = { navController.popBackStack() }
+                projectId = "",
+                onNavigateBack = { navController.popBackStack() },
+                onExpenseCreated = { navController.popBackStack() }
             )
         }
         
         // Income
         composable(Screen.AddIncome.route) {
             AddIncomeScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onIncomeCreated = { navController.popBackStack() }
             )
         }
         
