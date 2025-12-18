@@ -27,6 +27,7 @@ import com.relo.appie.presentation.ui.worker.AddWorkerScreen
 import com.relo.appie.presentation.ui.worker.WorkerListScreen
 import com.relo.appie.presentation.ui.expense.AddExpenseScreen
 import com.relo.appie.presentation.ui.income.AddIncomeScreen
+import com.relo.appie.presentation.ui.reports.ProjectReportsScreen
 
 /**
  * Navigation Graph for the app
@@ -124,7 +125,7 @@ fun NavGraph(
                     navController.navigate(Screen.AddIncome.route)
                 },
                 onNavigateToReports = {
-                    // Reports screen not implemented yet - do nothing to prevent crash
+                    navController.navigate(Screen.FinancialReport.route)
                 }
             )
         }
@@ -147,7 +148,7 @@ fun NavGraph(
                     navController.navigate(Screen.AddIncome.route)
                 },
                 onNavigateToReports = {
-                    // Reports screen not implemented yet - do nothing to prevent crash
+                    navController.navigate(Screen.FinancialReport.route)
                 }
             )
         }
@@ -257,10 +258,15 @@ fun NavGraph(
         }
         
         // TODO: Add remaining screens
-        // - ProjectDetailScreen
         // - WorkerDetailScreen
         // - ExpenseListScreen
         // - IncomeListScreen
-        // - FinancialReportScreen
+        
+        // Financial Reports
+        composable(Screen.FinancialReport.route) {
+            ProjectReportsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
     }
 }
