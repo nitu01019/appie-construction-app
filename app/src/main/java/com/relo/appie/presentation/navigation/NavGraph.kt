@@ -77,7 +77,8 @@ fun NavGraph(
                     }
                 },
                 onNavigateToDashboard = {
-                    navController.navigate(Screen.Dashboard.route) {
+                    // Navigate to user type selection first
+                    navController.navigate(Screen.UserTypeSelection.route) {
                         popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 },
@@ -95,7 +96,8 @@ fun NavGraph(
                     }
                 },
                 onNavigateToDashboard = {
-                    navController.navigate(Screen.Dashboard.route) {
+                    // Navigate to user type selection first
+                    navController.navigate(Screen.UserTypeSelection.route) {
                         popUpTo(Screen.Register.route) { inclusive = true }
                     }
                 }
