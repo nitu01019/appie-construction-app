@@ -44,7 +44,14 @@ class FindWorkViewModel @Inject constructor(
     private val _pingState = MutableStateFlow<UiState<WorkRequest>>(UiState.Empty)
     val pingState: StateFlow<UiState<WorkRequest>> = _pingState.asStateFlow()
     
+    // Module 6: Permission state tracking
+    private val _permissionNeeded = MutableStateFlow(false)
+    val permissionNeeded: StateFlow<Boolean> = _permissionNeeded.asStateFlow()
+    
     private var currentLocation: Location? = null
+    
+    // Module 6: Check if we have valid location before search
+    fun hasValidLocation(): Boolean = currentLocation != null && currentLocation!!.isValid()
     
     @SuppressLint("MissingPermission")
     fun requestLocation() {
