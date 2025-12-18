@@ -83,12 +83,12 @@ fun DashboardScreen(
                 title = { 
                     Column {
                         Text(
-                            "Construction Manager Pro",
+                            "Appiey",
                             color = DeepNavy,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Dashboard",
+                            "App for every handler",
                             style = MaterialTheme.typography.labelSmall,
                             color = DeepNavy.copy(alpha = 0.6f)
                         )
