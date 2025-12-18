@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.relo.appie.domain.model.UserProfile
@@ -21,7 +22,7 @@ class UserPreferences @Inject constructor(
         val USER_NAME = stringPreferencesKey("user_name")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val USER_AVATAR = stringPreferencesKey("user_avatar")
-        val CREATED_AT = stringPreferencesKey("created_at")
+        val CREATED_AT = longPreferencesKey("created_at")
     }
 
     suspend fun getUserProfile(): UserProfile {
@@ -31,7 +32,7 @@ class UserPreferences @Inject constructor(
             name = preferences[Keys.USER_NAME] ?: "Guest User",
             email = preferences[Keys.USER_EMAIL] ?: "guest@example.com",
             avatarUrl = preferences[Keys.USER_AVATAR],
-            createdAt = preferences[Keys.CREATED_AT] ?: ""
+            createdAt = preferences[Keys.CREATED_AT] ?: System.currentTimeMillis()
         )
     }
 

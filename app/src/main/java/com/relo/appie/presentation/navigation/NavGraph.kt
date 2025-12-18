@@ -130,6 +130,15 @@ fun NavGraph(
                 },
                 onNavigateToReports = {
                     navController.navigate(Screen.FinancialReport.route)
+                },
+                onNavigateToProfile = {
+                    navController.navigate(Screen.Profile.route)
+                },
+                onLogout = {
+                    authViewModel.signOut()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }
@@ -153,6 +162,15 @@ fun NavGraph(
                 },
                 onNavigateToReports = {
                     navController.navigate(Screen.FinancialReport.route)
+                },
+                onNavigateToProfile = {
+                    navController.navigate(Screen.Profile.route)
+                },
+                onLogout = {
+                    authViewModel.signOut()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }
