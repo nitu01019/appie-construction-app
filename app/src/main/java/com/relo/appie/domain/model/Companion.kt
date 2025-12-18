@@ -12,6 +12,16 @@ data class Companion(
     val phone: String = "",
     val identifier: String = "",        // Optional identifier (Aadhar, etc.)
     val status: CompanionStatus = CompanionStatus.ACTIVE,
+    val profilePhoto: String = "",
+    // Financial fields
+    val dailyWage: Double = 0.0,
+    val totalEarnings: Double = 0.0,
+    val outstandingPayment: Double = 0.0,
+    // Attendance fields
+    val totalDaysWorked: Int = 0,
+    val lastCheckIn: Long? = null,
+    val lastCheckOut: Long? = null,
+    val isCheckedIn: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
