@@ -4,17 +4,14 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
- * Expense model as per PRD Feature 5: Expense Management
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
+ * Expense model - Simplified for contractor use
  */
 data class Expense(
     val expenseId: String = "",
     val userId: String = "",
     val projectId: String = "",
     val projectName: String = "",
-    val category: ExpenseCategory = ExpenseCategory.MATERIALS,
+    val category: ExpenseCategory = ExpenseCategory.MISCELLANEOUS,
     val subcategory: String = "",
     val amount: Double = 0.0,
     @ServerTimestamp val date: Timestamp? = null,
@@ -31,17 +28,16 @@ data class Expense(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+/**
+ * Expense categories for contractor projects
+ */
 enum class ExpenseCategory {
-    MATERIALS,          // 🧱 Materials
-    LABOR_WAGES,        // 👷 Labor Wages
-    EQUIPMENT,          // 🏗️ Equipment/Machinery
-    TRANSPORTATION,     // 🚚 Transportation
-    FOOD,               // 🍽️ Food/Refreshments
-    UTILITIES,          // 💡 Utilities
-    ADMINISTRATIVE,     // 📋 Administrative
-    TOOLS,              // 🔨 Tools Purchase
-    SAFETY_EQUIPMENT,   // 🦺 Safety Equipment
-    MISCELLANEOUS       // 📦 Miscellaneous
+    CEMENT,           // 🧱 Cement
+    IRON,             // 🔩 Iron/Steel
+    SAND,             // ⛱️ Sand  
+    WORKER_WAGES,     // 👷 Worker Wages
+    TRANSPORT,        // 🚚 Truck/Tractor/Transport
+    MISCELLANEOUS     // 📦 Miscellaneous
 }
 
 enum class PaymentMethod {
@@ -49,4 +45,32 @@ enum class PaymentMethod {
     BANK_TRANSFER,
     UPI,
     CHEQUE
+}
+
+/**
+ * Helper to get display name for expense category
+ */
+fun ExpenseCategory.displayName(): String {
+    return when (this) {
+        ExpenseCategory.CEMENT -> "Cement"
+        ExpenseCategory.IRON -> "Iron/Steel"
+        ExpenseCategory.SAND -> "Sand"
+        ExpenseCategory.WORKER_WAGES -> "Worker Wages"
+        ExpenseCategory.TRANSPORT -> "Transport"
+        ExpenseCategory.MISCELLANEOUS -> "Miscellaneous"
+    }
+}
+
+/**
+ * Helper to get icon for expense category
+ */
+fun ExpenseCategory.emoji(): String {
+    return when (this) {
+        ExpenseCategory.CEMENT -> "🧱"
+        ExpenseCategory.IRON -> "🔩"
+        ExpenseCategory.SAND -> "⛱️"
+        ExpenseCategory.WORKER_WAGES -> "👷"
+        ExpenseCategory.TRANSPORT -> "🚚"
+        ExpenseCategory.MISCELLANEOUS -> "📦"
+    }
 }

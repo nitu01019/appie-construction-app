@@ -21,6 +21,7 @@ import com.relo.appie.presentation.ui.auth.RegisterScreen
 import com.relo.appie.presentation.ui.attendance.AttendanceScreen
 import com.relo.appie.presentation.ui.dashboard.DashboardScreen
 import com.relo.appie.presentation.ui.project.AddProjectScreen
+import com.relo.appie.presentation.ui.project.ProjectDetailScreen
 import com.relo.appie.presentation.ui.project.ProjectListScreen
 import com.relo.appie.presentation.ui.worker.AddWorkerScreen
 import com.relo.appie.presentation.ui.worker.WorkerListScreen
@@ -157,7 +158,7 @@ fun NavGraph(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToAdd = { navController.navigate(Screen.AddProject.route) },
                 onNavigateToDetail = { projectId ->
-                    // Detail screen not implemented yet - do nothing
+                    navController.navigate(Screen.ProjectDetail.createRoute(projectId))
                 }
             )
         }
@@ -166,7 +167,43 @@ fun NavGraph(
             AddProjectScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onProjectCreated = { projectId ->
-                    // Just go back to list - detail screen not implemented yet
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable(
+            route = Screen.ProjectDetail.route,
+            arguments = listOf(
+                androidx.navigation.navArgument("projectId") { 
+                    type = androidx.navigation.NavType.StringType 
+                }
+            )
+        ) { backStackEntry ->
+            val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
+            ProjectDetailScreen(
+                projectId = projectId,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAddExpense = { pId ->
+                    navController.navigate("add_expense_project/$pId")
+                }
+            )
+        }
+        
+        // Add Expense for specific project
+        composable(
+            route = "add_expense_project/{projectId}",
+            arguments = listOf(
+                androidx.navigation.navArgument("projectId") {
+                    type = androidx.navigation.NavType.StringType
+                }
+            )
+        ) { backStackEntry ->
+            val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
+            AddExpenseScreen(
+                projectId = projectId,
+                onNavigateBack = { navController.popBackStack() },
+                onExpenseCreated = {
                     navController.popBackStack()
                 }
             )

@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.Timestamp
+import com.relo.appie.domain.model.Expense
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectPhoto
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.ProjectType
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.domain.repository.ExpenseRepository
 import com.relo.appie.domain.repository.ProjectRepository
 import com.relo.appie.util.Resource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +31,7 @@ import javax.inject.Inject
 @HiltViewModel
 class ProjectViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
+    private val expenseRepository: ExpenseRepository,
     private val auth: FirebaseAuth
 ) : ViewModel() {
     
@@ -39,6 +42,10 @@ class ProjectViewModel @Inject constructor(
     // Single Project State
     private val _projectDetailState = MutableStateFlow<UiState<Project>>(UiState.Loading)
     val projectDetailState: StateFlow<UiState<Project>> = _projectDetailState.asStateFlow()
+    
+    // Project Expenses State
+    private val _projectExpensesState = MutableStateFlow<UiState<List<Expense>>>(UiState.Loading)
+    val projectExpensesState: StateFlow<UiState<List<Expense>>> = _projectExpensesState.asStateFlow()
     
     // Save Project State
     private val _saveProjectState = MutableStateFlow<UiState<String>>(UiState.Empty)
@@ -290,5 +297,39 @@ class ProjectViewModel @Inject constructor(
      */
     fun resetSaveState() {
         _saveProjectState.value = UiState.Empty
+    }
+    
+    /**
+     * Load expenses for a specific project
+     */
+    fun loadProjectExpenses(projectId: String) {
+        viewModelScope.launch {
+            try {
+                _projectExpensesState.value = UiState.Loading
+                
+                expenseRepository.getExpensesByProject(projectId).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> {
+                            _projectExpensesState.value = UiState.Loading
+                        }
+                        is Resource.Success -> {
+                            val expenses = resource.data ?: emptyList()
+                            _projectExpensesState.value = if (expenses.isEmpty()) {
+                                UiState.Empty
+                            } else {
+                                UiState.Success(expenses)
+                            }
+                        }
+                        is Resource.Error -> {
+                            _projectExpensesState.value = UiState.Error(
+                                resource.message ?: "Failed to load expenses"
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _projectExpensesState.value = UiState.Error(e.message ?: "Unknown error")
+            }
+        }
     }
 }

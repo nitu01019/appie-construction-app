@@ -1,9 +1,6 @@
 package com.relo.appie.presentation.ui.expense
 
-import android.Manifest
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,53 +11,36 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.PaymentMethod
 import com.relo.appie.domain.model.UiState
-import java.text.SimpleDateFormat
-import java.util.*
+import com.relo.appie.domain.model.displayName
+import com.relo.appie.domain.model.emoji
 
 /**
- * AddExpenseScreen - Record new expense
- * As per PRD Feature 5: Expense Management
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
+ * AddExpenseScreen - Record new expense for a project
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddExpenseScreen(
+    projectId: String = "",
     onNavigateBack: () -> Unit,
     onExpenseCreated: () -> Unit,
     viewModel: ExpenseViewModel = hiltViewModel()
 ) {
     val saveState by viewModel.saveExpenseState.collectAsStateWithLifecycle()
     
-    var category by remember { mutableStateOf(ExpenseCategory.MATERIALS) }
+    var category by remember { mutableStateOf(ExpenseCategory.CEMENT) }
     var amount by remember { mutableStateOf("") }
-    var vendorName by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
-    var invoiceNumber by remember { mutableStateOf("") }
-    var receiptUri by remember { mutableStateOf<Uri?>(null) }
     
     var showCategoryMenu by remember { mutableStateOf(false) }
     var showPaymentMethodMenu by remember { mutableStateOf(false) }
     
-    val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
-    
-    val galleryLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let { receiptUri = it }
-    }
+    val isLoading = saveState is UiState.Loading
     
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
@@ -76,24 +56,6 @@ fun AddExpenseScreen(
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
-                },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            viewModel.createExpense(
-                                category = category,
-                                amount = amount.toDoubleOrNull() ?: 0.0,
-                                vendorName = vendorName,
-                                description = description,
-                                paymentMethod = paymentMethod,
-                                invoiceNumber = invoiceNumber,
-                                receiptUri = receiptUri
-                            )
-                        },
-                        enabled = amount.isNotBlank() && saveState !is UiState.Loading
-                    ) {
-                        Text("SAVE")
-                    }
                 }
             )
         }
@@ -107,219 +69,20 @@ fun AddExpenseScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Category *
-            ExposedDropdownMenuBox(
-                expanded = showCategoryMenu,
-                onExpandedChange = { showCategoryMenu = it }
-            ) {
-                OutlinedTextField(
-                    value = getCategoryDisplayName(category),
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Category *") },
-                    trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    },
-                    leadingIcon = {
-                        Text(getCategoryEmoji(category))
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
-                )
-                
-                ExposedDropdownMenu(
-                    expanded = showCategoryMenu,
-                    onDismissRequest = { showCategoryMenu = false }
-                ) {
-                    ExpenseCategory.values().forEach { cat ->
-                        DropdownMenuItem(
-                            text = { 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(getCategoryEmoji(cat))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(getCategoryDisplayName(cat))
-                                }
-                            },
-                            onClick = {
-                                category = cat
-                                showCategoryMenu = false
-                            }
-                        )
-                    }
-                }
-            }
-            
-            // Amount *
-            OutlinedTextField(
-                value = amount,
-                onValueChange = { amount = it },
-                label = { Text("Amount (₹) *") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Text("₹", style = MaterialTheme.typography.titleMedium)
-                }
+            // Header
+            Text(
+                text = "New Expense",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.primary
             )
             
-            // Vendor Name
-            OutlinedTextField(
-                value = vendorName,
-                onValueChange = { vendorName = it },
-                label = { Text("Vendor Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Icon(Icons.Default.Store, contentDescription = null)
-                }
+            Text(
+                text = "Select category and enter amount",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             
-            // Payment Method
-            ExposedDropdownMenuBox(
-                expanded = showPaymentMethodMenu,
-                onExpandedChange = { showPaymentMethodMenu = it }
-            ) {
-                OutlinedTextField(
-                    value = paymentMethod.name,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Payment Method") },
-                    trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
-                )
-                
-                ExposedDropdownMenu(
-                    expanded = showPaymentMethodMenu,
-                    onDismissRequest = { showPaymentMethodMenu = false }
-                ) {
-                    PaymentMethod.values().forEach { method ->
-                        DropdownMenuItem(
-                            text = { Text(method.name) },
-                            onClick = {
-                                paymentMethod = method
-                                showPaymentMethodMenu = false
-                            }
-                        )
-                    }
-                }
-            }
-            
-            // Invoice Number
-            OutlinedTextField(
-                value = invoiceNumber,
-                onValueChange = { invoiceNumber = it },
-                label = { Text("Invoice Number") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Icon(Icons.Default.Receipt, contentDescription = null)
-                }
-            )
-            
-            // Receipt Photo
-            Card {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Receipt Photo (Optional)",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    
-                    if (receiptUri != null) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Box {
-                                AsyncImage(
-                                    model = receiptUri,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 200.dp),
-                                    contentScale = ContentScale.Fit
-                                )
-                                IconButton(
-                                    onClick = { receiptUri = null },
-                                    modifier = Modifier.align(Alignment.TopEnd)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Remove",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (cameraPermission.status.isGranted) {
-                                    // Launch camera
-                                } else {
-                                    cameraPermission.launchPermissionRequest()
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Camera")
-                        }
-                        
-                        OutlinedButton(
-                            onClick = { galleryLauncher.launch("image/*") },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Gallery")
-                        }
-                    }
-                }
-            }
-            
-            // Description
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text("Description/Notes") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5
-            )
-            
-            // Current Date Display
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Date")
-                    Text(
-                        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-                            .format(Date()),
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(8.dp))
             
             // Error Display
             if (saveState is UiState.Error) {
@@ -336,36 +99,144 @@ fun AddExpenseScreen(
                 }
             }
             
-            // Loading
-            if (saveState is UiState.Loading) {
+            // Category Selector *
+            ExposedDropdownMenuBox(
+                expanded = showCategoryMenu,
+                onExpandedChange = { showCategoryMenu = it }
+            ) {
+                OutlinedTextField(
+                    value = "${category.emoji()} ${category.displayName()}",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Expense Type *") },
+                    trailingIcon = {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(),
+                    enabled = !isLoading
+                )
+                
+                ExposedDropdownMenu(
+                    expanded = showCategoryMenu,
+                    onDismissRequest = { showCategoryMenu = false }
+                ) {
+                    ExpenseCategory.values().forEach { cat ->
+                        DropdownMenuItem(
+                            text = { 
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(cat.emoji())
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(cat.displayName())
+                                }
+                            },
+                            onClick = {
+                                category = cat
+                                showCategoryMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+            
+            // Amount *
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { 
+                    // Only allow numbers
+                    if (it.isEmpty() || it.all { char -> char.isDigit() || char == '.' }) {
+                        amount = it 
+                    }
+                },
+                label = { Text("Amount *") },
+                placeholder = { Text("e.g., 5000") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !isLoading,
+                leadingIcon = {
+                    Text("₹", style = MaterialTheme.typography.titleMedium)
+                }
+            )
+            
+            // Payment Method
+            ExposedDropdownMenuBox(
+                expanded = showPaymentMethodMenu,
+                onExpandedChange = { showPaymentMethodMenu = it }
+            ) {
+                OutlinedTextField(
+                    value = paymentMethod.name.replace("_", " "),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Payment Method") },
+                    trailingIcon = {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(),
+                    enabled = !isLoading
+                )
+                
+                ExposedDropdownMenu(
+                    expanded = showPaymentMethodMenu,
+                    onDismissRequest = { showPaymentMethodMenu = false }
+                ) {
+                    PaymentMethod.values().forEach { method ->
+                        DropdownMenuItem(
+                            text = { Text(method.name.replace("_", " ")) },
+                            onClick = {
+                                paymentMethod = method
+                                showPaymentMethodMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+            
+            // Description (Optional)
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Description (Optional)") },
+                placeholder = { Text("e.g., 50 bags cement from Vendor X") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isLoading,
+                minLines = 2,
+                maxLines = 4,
+                leadingIcon = {
+                    Icon(Icons.Default.Edit, contentDescription = null)
+                }
+            )
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            // Loading indicator
+            if (isLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Submit Button
+            // Add Expense Button
             Button(
                 onClick = {
                     val amountValue = amount.toDoubleOrNull() ?: 0.0
                     
-                    viewModel.createExpense(
+                    viewModel.createExpenseForProject(
+                        projectId = projectId,
                         category = category,
                         amount = amountValue,
-                        vendorName = "",
                         description = description,
-                        paymentMethod = paymentMethod,
-                        invoiceNumber = "",
-                        receiptUri = null
+                        paymentMethod = paymentMethod
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 enabled = amount.isNotBlank() && 
-                         description.isNotBlank() &&
-                         saveState !is UiState.Loading
+                         (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                         !isLoading
             ) {
-                if (saveState is UiState.Loading) {
+                if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         color = MaterialTheme.colorScheme.onPrimary
@@ -379,35 +250,5 @@ fun AddExpenseScreen(
             
             Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-}
-
-private fun getCategoryDisplayName(category: ExpenseCategory): String {
-    return when (category) {
-        ExpenseCategory.MATERIALS -> "Materials"
-        ExpenseCategory.LABOR_WAGES -> "Labor Wages"
-        ExpenseCategory.EQUIPMENT -> "Equipment"
-        ExpenseCategory.TRANSPORTATION -> "Transportation"
-        ExpenseCategory.FOOD -> "Food/Refreshments"
-        ExpenseCategory.UTILITIES -> "Utilities"
-        ExpenseCategory.ADMINISTRATIVE -> "Administrative"
-        ExpenseCategory.TOOLS -> "Tools"
-        ExpenseCategory.SAFETY_EQUIPMENT -> "Safety Equipment"
-        ExpenseCategory.MISCELLANEOUS -> "Miscellaneous"
-    }
-}
-
-private fun getCategoryEmoji(category: ExpenseCategory): String {
-    return when (category) {
-        ExpenseCategory.MATERIALS -> "🧱"
-        ExpenseCategory.LABOR_WAGES -> "👷"
-        ExpenseCategory.EQUIPMENT -> "🏗️"
-        ExpenseCategory.TRANSPORTATION -> "🚚"
-        ExpenseCategory.FOOD -> "🍽️"
-        ExpenseCategory.UTILITIES -> "💡"
-        ExpenseCategory.ADMINISTRATIVE -> "📋"
-        ExpenseCategory.TOOLS -> "🔨"
-        ExpenseCategory.SAFETY_EQUIPMENT -> "🦺"
-        ExpenseCategory.MISCELLANEOUS -> "📦"
     }
 }

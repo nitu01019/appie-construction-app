@@ -150,4 +150,62 @@ class ExpenseViewModel @Inject constructor(
     fun resetSaveState() {
         _saveExpenseState.value = UiState.Empty
     }
+    
+    /**
+     * Create new expense for a specific project
+     */
+    fun createExpenseForProject(
+        projectId: String,
+        category: ExpenseCategory,
+        amount: Double,
+        description: String,
+        paymentMethod: PaymentMethod
+    ) {
+        viewModelScope.launch {
+            try {
+                val userId = auth.currentUser?.uid
+                if (userId == null) {
+                    _saveExpenseState.value = UiState.Error("User not logged in")
+                    return@launch
+                }
+                
+                if (amount <= 0) {
+                    _saveExpenseState.value = UiState.Error("Valid amount is required")
+                    return@launch
+                }
+                
+                _saveExpenseState.value = UiState.Loading
+                
+                val expense = Expense(
+                    userId = userId,
+                    projectId = projectId,
+                    category = category,
+                    amount = amount,
+                    description = description,
+                    paymentMethod = paymentMethod
+                )
+                
+                expenseRepository.addExpense(expense, null).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> {
+                            // Keep loading
+                        }
+                        is Resource.Success -> {
+                            val savedExpense = resource.data
+                            if (savedExpense != null) {
+                                _saveExpenseState.value = UiState.Success(savedExpense.expenseId)
+                            }
+                        }
+                        is Resource.Error -> {
+                            _saveExpenseState.value = UiState.Error(
+                                resource.message ?: "Failed to create expense"
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _saveExpenseState.value = UiState.Error(e.message ?: "Failed to create expense")
+            }
+        }
+    }
 }
