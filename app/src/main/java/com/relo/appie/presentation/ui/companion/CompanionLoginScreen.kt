@@ -92,7 +92,7 @@ fun CompanionLoginScreen(
                 
                 // Title
                 Text(
-                    text = "Worker Login",
+                    text = "Companion Login",
                     style = MaterialTheme.typography.headlineLarge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
@@ -221,6 +221,18 @@ fun CompanionLoginScreen(
                             }
                         }
                     }
+                }
+                
+                // Skip Button for Testing (TEMPORARY - Remove before production)
+                Spacer(modifier = Modifier.height(24.dp))
+                TextButton(
+                    onClick = { onLoginSuccess() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Skip for Now (Testing)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
