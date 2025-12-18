@@ -19,9 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -30,14 +28,16 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.DailyAccounting
-import com.relo.appie.domain.model.DashboardData
 import com.relo.appie.domain.model.MonthlyAccounting
+import com.relo.appie.domain.model.ThemePreference
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.domain.model.UserProfile
+import com.relo.appie.presentation.components.AppDrawer
 import com.relo.appie.presentation.theme.*
+import kotlinx.coroutines.launch
 
 /**
- * Premium Dashboard Screen with Custom Color Palette
- * Colors: Parchment, Lavender, Petal Frost, Deep Purple, Deep Navy
+ * Dashboard Screen with Navigation Drawer (Hamburger Menu)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +48,11 @@ fun DashboardScreen(
     onNavigateToExpenses: () -> Unit,
     onNavigateToIncome: () -> Unit,
     onNavigateToReports: () -> Unit,
+    onNavigateToProfile: () -> Unit,
+    onLogout: () -> Unit,
+    userProfile: UserProfile? = null,
+    currentTheme: ThemePreference = ThemePreference.SYSTEM,
+    onThemeChange: (ThemePreference) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     voiceViewModel: VoiceAccountingViewModel = hiltViewModel()
 ) {
@@ -58,6 +63,8 @@ fun DashboardScreen(
     val feedbackMessage by voiceViewModel.feedbackMessage.collectAsStateWithLifecycle()
     
     val context = LocalContext.current
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -76,254 +83,294 @@ fun DashboardScreen(
         }
     }
     
-    Scaffold(
-        containerColor = Color.White,
-        topBar = {
-            TopAppBar(
-                title = { 
-                    Column {
-                        Text(
-                            "Appiey",
-                            color = DeepNavy,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "App for every handler",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DeepNavy.copy(alpha = 0.6f)
-                        )
-                    }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            AppDrawer(
+                userProfile = userProfile,
+                currentTheme = currentTheme,
+                onNavigateToDashboard = {
+                    scope.launch { drawerState.close() }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.White
-                ),
-                actions = {
-                    IconButton(onClick = { 
-                        viewModel.refreshDashboard()
-                        voiceViewModel.loadTodayAccounting()
-                        voiceViewModel.loadMonthlyAccounting()
-                    }) {
-                        Icon(
-                            Icons.Default.Refresh, 
-                            contentDescription = "Refresh",
-                            tint = DeepPurple
-                        )
-                    }
-                }
+                onNavigateToProjects = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToProjects()
+                },
+                onNavigateToWorkers = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToWorkers()
+                },
+                onNavigateToReports = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToReports()
+                },
+                onNavigateToProfile = {
+                    scope.launch { drawerState.close() }
+                    onNavigateToProfile()
+                },
+                onThemeChange = onThemeChange,
+                onLogout = onLogout,
+                onCloseDrawer = { scope.launch { drawerState.close() } }
             )
-        },
-        floatingActionButton = {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SmallFloatingActionButton(
-                    onClick = onNavigateToProjects,
-                    containerColor = Lavender,
-                    contentColor = DeepNavy
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add")
-                }
-                
-                // Mic button with pulse animation
-                val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
-                val scale by infiniteTransition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = if (isListening) 1.1f else 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "scale"
-                )
-                
-                FloatingActionButton(
-                    onClick = {
-                        if (isListening) {
-                            voiceViewModel.stopVoiceRecognition()
-                        } else {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    ) {
+        Scaffold(
+            containerColor = Color.White,
+            topBar = {
+                TopAppBar(
+                    title = { 
+                        Column {
+                            Text(
+                                "Appiey",
+                                color = DeepNavy,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "App for every handler",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeepNavy.copy(alpha = 0.6f)
+                            )
                         }
                     },
-                    containerColor = if (isListening) Error else DeepPurple,
-                    contentColor = Color.White,
-                    modifier = Modifier
-                        .size((56 * scale).dp)
-                ) {
-                    AnimatedVisibility(
-                        visible = isListening,
-                        enter = scaleIn(),
-                        exit = scaleOut()
-                    ) {
-                        Icon(Icons.Default.Stop, contentDescription = "Stop")
-                    }
-                    AnimatedVisibility(
-                        visible = !isListening,
-                        enter = scaleIn(),
-                        exit = scaleOut()
-                    ) {
-                        Icon(Icons.Default.Mic, contentDescription = "Voice")
-                    }
-                }
-            }
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White)
-                .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Voice prompt when listening
-            if (isListening) {
-                item {
-                    PetalFrostCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp,
-                                color = DeepPurple
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(
+                                Icons.Default.Menu,
+                                contentDescription = "Menu",
+                                tint = DeepPurple
                             )
-                            Column {
-                                Text(
-                                    "Listening...",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = DeepNavy
-                                )
-                                Text(
-                                    "Say: 'today expenses 100' or 'today income 500'",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = DeepNavy.copy(alpha = 0.7f)
-                                )
-                            }
                         }
-                    }
-                }
-            }
-            
-            // Today's Summary Card - Lavender
-            item {
-                TodaySummaryCard(todayAccounting)
-            }
-            
-            // Monthly Summary Card - Parchment
-            item {
-                MonthlySummaryCard(monthlyAccounting)
-            }
-            
-            // Stats Row
-            when (dashboardState) {
-                is UiState.Success -> {
-                    val data = (dashboardState as UiState.Success).data
-                    
-                    item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            item {
-                                StatCard(
-                                    title = "Active Projects",
-                                    value = data.totalProjects.toString(),
-                                    icon = Icons.Default.Business,
-                                    backgroundColor = DeepPurple,
-                                    onClick = onNavigateToProjects
-                                )
-                            }
-                            item {
-                                StatCard(
-                                    title = "Workers",
-                                    value = data.totalWorkers.toString(),
-                                    icon = Icons.Default.People,
-                                    backgroundColor = DeepNavy,
-                                    onClick = onNavigateToWorkers
-                                )
-                            }
-                        }
-                    }
-                }
-                else -> {}
-            }
-            
-            // Quick Actions
-            item {
-                Text(
-                    text = "Quick Actions",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepNavy
-                )
-            }
-            
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickActionCard(
-                        title = "Projects",
-                        icon = Icons.Default.Business,
-                        backgroundColor = Lavender,
-                        onClick = onNavigateToProjects,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickActionCard(
-                        title = "Workers",
-                        icon = Icons.Default.People,
-                        backgroundColor = PetalFrost,
-                        onClick = onNavigateToWorkers,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickActionCard(
-                        title = "Attendance",
-                        icon = Icons.Default.CheckCircle,
-                        backgroundColor = Parchment,
-                        onClick = onNavigateToAttendance,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickActionCard(
-                        title = "Reports",
-                        icon = Icons.Default.BarChart,
-                        backgroundColor = Lavender,
-                        onClick = onNavigateToReports,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            
-            // View Reports Button
-            item {
-                Button(
-                    onClick = onNavigateToReports,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeepPurple,
-                        contentColor = Color.White
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.White
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    actions = {
+                        IconButton(onClick = { 
+                            viewModel.refreshDashboard()
+                            voiceViewModel.loadTodayAccounting()
+                            voiceViewModel.loadMonthlyAccounting()
+                        }) {
+                            Icon(
+                                Icons.Default.Refresh, 
+                                contentDescription = "Refresh",
+                                tint = DeepPurple
+                            )
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.Assessment, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Detailed Reports")
+                    SmallFloatingActionButton(
+                        onClick = onNavigateToProjects,
+                        containerColor = Lavender,
+                        contentColor = DeepNavy
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add")
+                    }
+                    
+                    // Mic button with pulse animation
+                    val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
+                    val scale by infiniteTransition.animateFloat(
+                        initialValue = 1f,
+                        targetValue = if (isListening) 1.1f else 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(800),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "scale"
+                    )
+                    
+                    FloatingActionButton(
+                        onClick = {
+                            if (isListening) {
+                                voiceViewModel.stopVoiceRecognition()
+                            } else {
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        containerColor = if (isListening) Error else DeepPurple,
+                        contentColor = Color.White,
+                        modifier = Modifier.size((56 * scale).dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = isListening,
+                            enter = scaleIn(),
+                            exit = scaleOut()
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = "Stop")
+                        }
+                        AnimatedVisibility(
+                            visible = !isListening,
+                            enter = scaleIn(),
+                            exit = scaleOut()
+                        ) {
+                            Icon(Icons.Default.Mic, contentDescription = "Voice")
+                        }
+                    }
                 }
             }
-            
-            item {
-                Spacer(modifier = Modifier.height(80.dp))
+        ) { paddingValues ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White)
+                    .padding(paddingValues),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Voice prompt when listening
+                if (isListening) {
+                    item {
+                        PetalFrostCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                    color = DeepPurple
+                                )
+                                Column {
+                                    Text(
+                                        "Listening...",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DeepNavy
+                                    )
+                                    Text(
+                                        "Say: 'today expenses 100' or 'today income 500'",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = DeepNavy.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                // Today's Summary Card
+                item {
+                    TodaySummaryCard(todayAccounting)
+                }
+                
+                // Monthly Summary Card
+                item {
+                    MonthlySummaryCard(monthlyAccounting)
+                }
+                
+                // Stats Row
+                when (dashboardState) {
+                    is UiState.Success -> {
+                        val data = (dashboardState as UiState.Success).data
+                        
+                        item {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                item {
+                                    StatCard(
+                                        title = "Active Projects",
+                                        value = data.totalProjects.toString(),
+                                        icon = Icons.Default.Business,
+                                        backgroundColor = DeepPurple,
+                                        onClick = onNavigateToProjects
+                                    )
+                                }
+                                item {
+                                    StatCard(
+                                        title = "Workers",
+                                        value = data.totalWorkers.toString(),
+                                        icon = Icons.Default.People,
+                                        backgroundColor = DeepNavy,
+                                        onClick = onNavigateToWorkers
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {}
+                }
+                
+                // Quick Actions
+                item {
+                    Text(
+                        text = "Quick Actions",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = DeepNavy
+                    )
+                }
+                
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuickActionCard(
+                            title = "Projects",
+                            icon = Icons.Default.Business,
+                            backgroundColor = Lavender,
+                            onClick = onNavigateToProjects,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionCard(
+                            title = "Workers",
+                            icon = Icons.Default.People,
+                            backgroundColor = PetalFrost,
+                            onClick = onNavigateToWorkers,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        QuickActionCard(
+                            title = "Attendance",
+                            icon = Icons.Default.CheckCircle,
+                            backgroundColor = Parchment,
+                            onClick = onNavigateToAttendance,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionCard(
+                            title = "Reports",
+                            icon = Icons.Default.BarChart,
+                            backgroundColor = Lavender,
+                            onClick = onNavigateToReports,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                
+                // View Reports Button
+                item {
+                    Button(
+                        onClick = onNavigateToReports,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DeepPurple,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Assessment, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("View Detailed Reports")
+                    }
+                }
+                
+                item {
+                    Spacer(modifier = Modifier.height(80.dp))
+                }
             }
         }
     }
@@ -466,7 +513,6 @@ private fun MonthlySummaryCard(state: UiState<MonthlyAccounting>) {
                 is UiState.Success -> {
                     val data = state.data
                     
-                    // Income row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -490,7 +536,6 @@ private fun MonthlySummaryCard(state: UiState<MonthlyAccounting>) {
                         )
                     }
                     
-                    // Expenses row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -516,7 +561,6 @@ private fun MonthlySummaryCard(state: UiState<MonthlyAccounting>) {
                     
                     Divider(color = DeepNavy.copy(alpha = 0.1f))
                     
-                    // Net profit
                     val profit = data.netProfit
                     val isProfit = profit >= 0
                     

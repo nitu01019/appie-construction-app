@@ -1,0 +1,137 @@
+package com.relo.appie.presentation.ui.profile
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
+import com.relo.appie.domain.model.UiState
+import com.relo.appie.domain.model.UserProfile
+import com.relo.appie.domain.model.UserType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import javax.inject.Inject
+
+@HiltViewModel
+class ProfileViewModel @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val firestore: FirebaseFirestore,
+    private val storage: FirebaseStorage
+) : ViewModel() {
+
+    private val _profileState = MutableStateFlow<UiState<UserProfile>>(UiState.Loading)
+    val profileState: StateFlow<UiState<UserProfile>> = _profileState.asStateFlow()
+    
+    private val _updateState = MutableStateFlow<UiState<Unit>>(UiState.Empty)
+    val updateState: StateFlow<UiState<Unit>> = _updateState.asStateFlow()
+    
+    private val userId: String?
+        get() = auth.currentUser?.uid
+        
+    private val userEmail: String?
+        get() = auth.currentUser?.email
+    
+    init {
+        loadProfile()
+    }
+    
+    fun loadProfile() {
+        viewModelScope.launch {
+            _profileState.value = UiState.Loading
+            
+            val uid = userId ?: run {
+                _profileState.value = UiState.Error("Not authenticated")
+                return@launch
+            }
+            
+            try {
+                val doc = firestore.collection("users").document(uid).get().await()
+                
+                if (doc.exists()) {
+                    val profile = doc.toObject(UserProfile::class.java)?.copy(
+                        userId = uid,
+                        email = userEmail ?: ""
+                    )
+                    if (profile != null) {
+                        _profileState.value = UiState.Success(profile)
+                    } else {
+                        // Create default profile
+                        createDefaultProfile(uid)
+                    }
+                } else {
+                    // Create default profile
+                    createDefaultProfile(uid)
+                }
+            } catch (e: Exception) {
+                _profileState.value = UiState.Error(e.message ?: "Failed to load profile")
+            }
+        }
+    }
+    
+    private suspend fun createDefaultProfile(uid: String) {
+        val defaultProfile = UserProfile(
+            id = uid,
+            userId = uid,
+            email = userEmail ?: "",
+            name = "",
+            phone = "",
+            role = UserType.CONTRACTOR
+        )
+        
+        try {
+            firestore.collection("users").document(uid).set(defaultProfile).await()
+            _profileState.value = UiState.Success(defaultProfile)
+        } catch (e: Exception) {
+            _profileState.value = UiState.Error(e.message ?: "Failed to create profile")
+        }
+    }
+    
+    fun updateProfile(name: String, phone: String, photoUri: Uri?) {
+        viewModelScope.launch {
+            _updateState.value = UiState.Loading
+            
+            val uid = userId ?: run {
+                _updateState.value = UiState.Error("Not authenticated")
+                return@launch
+            }
+            
+            try {
+                var photoUrl = ""
+                
+                // Upload photo if selected
+                if (photoUri != null) {
+                    val photoRef = storage.reference.child("profile_photos/$uid.jpg")
+                    photoRef.putFile(photoUri).await()
+                    photoUrl = photoRef.downloadUrl.await().toString()
+                }
+                
+                // Update Firestore
+                val updates = mutableMapOf<String, Any>(
+                    "name" to name,
+                    "phone" to phone
+                )
+                
+                if (photoUrl.isNotBlank()) {
+                    updates["profilePhoto"] = photoUrl
+                }
+                
+                firestore.collection("users").document(uid).update(updates).await()
+                
+                _updateState.value = UiState.Success(Unit)
+                loadProfile() // Reload
+                
+            } catch (e: Exception) {
+                _updateState.value = UiState.Error(e.message ?: "Failed to update profile")
+            }
+        }
+    }
+    
+    fun resetUpdateState() {
+        _updateState.value = UiState.Empty
+    }
+}
