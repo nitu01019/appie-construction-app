@@ -30,7 +30,7 @@ sealed class Screen(val route: String) {
     object Dashboard : Screen("dashboard")
     object Home : Screen("home")
     
-    // Companion (Worker)
+    // Companion
     object CompanionProfile : Screen("companion_profile")
     object CompanionHome : Screen("companion_home")
     
@@ -41,12 +41,12 @@ sealed class Screen(val route: String) {
     }
     object AddProject : Screen("add_project")
     
-    // Worker
-    object WorkerList : Screen("worker_list")
-    object WorkerDetail : Screen("worker_detail/{workerId}") {
-        fun createRoute(workerId: String) = "worker_detail/$workerId"
+    // Companion Management
+    object CompanionList : Screen("companion_list")
+    object CompanionDetail : Screen("companion_detail/{companionId}") {
+        fun createRoute(companionId: String) = "companion_detail/$companionId"
     }
-    object AddWorker : Screen("add_worker")
+    object AddCompanion : Screen("add_companion")
     object Attendance : Screen("attendance")
     
     // Expense

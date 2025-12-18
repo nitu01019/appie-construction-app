@@ -39,7 +39,7 @@ import com.relo.appie.domain.model.WorkerSpecialization
 @Composable
 fun AddWorkerScreen(
     onNavigateBack: () -> Unit,
-    onWorkerCreated: () -> Unit,
+    onCompanionCreated: () -> Unit,
     viewModel: WorkerViewModel = hiltViewModel()
 ) {
     val saveState by viewModel.saveWorkerState.collectAsStateWithLifecycle()
@@ -72,7 +72,7 @@ fun AddWorkerScreen(
     // Handle save success
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
-            onWorkerCreated()
+            onCompanionCreated()
         }
     }
     

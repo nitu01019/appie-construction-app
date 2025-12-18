@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun DashboardScreen(
     onNavigateToProjects: () -> Unit,
-    onNavigateToWorkers: () -> Unit,
+    onNavigateToCompanions: () -> Unit,
     onNavigateToAttendance: () -> Unit,
     onNavigateToExpenses: () -> Unit,
     onNavigateToIncome: () -> Unit,
@@ -96,9 +96,9 @@ fun DashboardScreen(
                     scope.launch { drawerState.close() }
                     onNavigateToProjects()
                 },
-                onNavigateToWorkers = {
+                onNavigateToCompanions = {
                     scope.launch { drawerState.close() }
-                    onNavigateToWorkers()
+                    onNavigateToCompanions()
                 },
                 onNavigateToReports = {
                     scope.launch { drawerState.close() }
@@ -284,11 +284,11 @@ fun DashboardScreen(
                                 }
                                 item {
                                     StatCard(
-                                        title = "Workers",
+                                        title = "Companions",
                                         value = data.totalWorkers.toString(),
                                         icon = Icons.Default.People,
                                         backgroundColor = DeepNavy,
-                                        onClick = onNavigateToWorkers
+                                        onClick = onNavigateToCompanions
                                     )
                                 }
                             }
@@ -320,10 +320,10 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         QuickActionCard(
-                            title = "Workers",
+                            title = "Companions",
                             icon = Icons.Default.People,
                             backgroundColor = PetalFrost,
-                            onClick = onNavigateToWorkers,
+                            onClick = onNavigateToCompanions,
                             modifier = Modifier.weight(1f)
                         )
                     }

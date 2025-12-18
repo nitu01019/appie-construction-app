@@ -213,7 +213,7 @@ fun NavGraph(
         composable(Screen.Dashboard.route) {
             DashboardScreen(
                 onNavigateToProjects = { navController.navigate(Screen.ProjectList.route) },
-                onNavigateToWorkers = { navController.navigate(Screen.WorkerList.route) },
+                onNavigateToCompanions = { navController.navigate(Screen.CompanionList.route) },
                 onNavigateToAttendance = { navController.navigate(Screen.Attendance.route) },
                 onNavigateToExpenses = { navController.navigate(Screen.AddExpense.route) },
                 onNavigateToIncome = { navController.navigate(Screen.AddIncome.route) },
@@ -267,21 +267,21 @@ fun NavGraph(
             )
         }
         
-        // Worker Management
-        composable(Screen.WorkerList.route) {
+        // Companion Management
+        composable(Screen.CompanionList.route) {
             WorkerListScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) },
-                onNavigateToDetail = { workerId ->
-                    navController.navigate(Screen.WorkerDetail.createRoute(workerId))
+                onNavigateToAdd = { navController.navigate(Screen.AddCompanion.route) },
+                onNavigateToDetail = { companionId ->
+                    navController.navigate(Screen.CompanionDetail.createRoute(companionId))
                 }
             )
         }
         
-        composable(Screen.AddWorker.route) {
+        composable(Screen.AddCompanion.route) {
             AddWorkerScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onWorkerCreated = { navController.popBackStack() }
+                onCompanionCreated = { navController.popBackStack() }
             )
         }
         

@@ -32,7 +32,7 @@ fun AppDrawer(
     currentTheme: ThemePreference,
     onNavigateToDashboard: () -> Unit,
     onNavigateToProjects: () -> Unit,
-    onNavigateToWorkers: () -> Unit,
+    onNavigateToCompanions: () -> Unit,
     onNavigateToReports: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onThemeChange: (ThemePreference) -> Unit,
@@ -85,9 +85,9 @@ fun AppDrawer(
                 
                 DrawerMenuItem(
                     icon = Icons.Default.People,
-                    title = "Workers",
+                    title = "Companions",
                     onClick = {
-                        onNavigateToWorkers()
+                        onNavigateToCompanions()
                         onCloseDrawer()
                     }
                 )
