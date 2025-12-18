@@ -20,6 +20,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+import com.relo.appie.data.cache.CacheManager
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -123,6 +124,12 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideCacheManager(): CacheManager {
+        return CacheManager()
+    }
+
+    @Provides
+    @Singleton
     fun provideDashboardRepository(
         firestore: com.google.firebase.firestore.FirebaseFirestore
     ): com.relo.appie.domain.repository.DashboardRepository {
@@ -132,27 +139,30 @@ object AppModule {
     @Provides
     @Singleton
     fun provideProjectRepository(
-        firestore: com.google.firebase.firestore.FirebaseFirestore
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        cacheManager: CacheManager
     ): com.relo.appie.domain.repository.ProjectRepository {
-        return com.relo.appie.data.repository.ProjectRepositoryImpl(firestore)
+        return com.relo.appie.data.repository.ProjectRepositoryImpl(firestore, cacheManager)
     }
 
     @Provides
     @Singleton
     fun provideExpenseRepository(
         firestore: com.google.firebase.firestore.FirebaseFirestore,
-        storage: com.google.firebase.storage.FirebaseStorage
+        storage: com.google.firebase.storage.FirebaseStorage,
+        cacheManager: CacheManager
     ): com.relo.appie.domain.repository.ExpenseRepository {
-        return com.relo.appie.data.repository.ExpenseRepositoryImpl(firestore, storage)
+        return com.relo.appie.data.repository.ExpenseRepositoryImpl(firestore, storage, cacheManager)
     }
 
     @Provides
     @Singleton
     fun provideWorkerRepository(
         firestore: com.google.firebase.firestore.FirebaseFirestore,
-        storage: com.google.firebase.storage.FirebaseStorage
+        storage: com.google.firebase.storage.FirebaseStorage,
+        cacheManager: CacheManager
     ): com.relo.appie.domain.repository.WorkerRepository {
-        return com.relo.appie.data.repository.WorkerRepositoryImpl(firestore, storage)
+        return com.relo.appie.data.repository.WorkerRepositoryImpl(firestore, storage, cacheManager)
     }
 
     @Provides
