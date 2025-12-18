@@ -10,36 +10,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.domain.model.UserType
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 import com.relo.appie.presentation.ui.auth.ForgotPasswordScreen
 import com.relo.appie.presentation.ui.auth.LoginScreen
 import com.relo.appie.presentation.ui.auth.RegisterScreen
-// Removed old import - using DashboardScreen instead
+import com.relo.appie.presentation.ui.auth.RoleSelectionScreen
 import com.relo.appie.presentation.ui.attendance.AttendanceScreen
+import com.relo.appie.presentation.ui.companion.CompanionHomeScreen
+import com.relo.appie.presentation.ui.companion.CompanionProfileScreen
+import com.relo.appie.presentation.ui.contractor.ContractorProfileScreen
 import com.relo.appie.presentation.ui.dashboard.DashboardScreen
+import com.relo.appie.presentation.ui.expense.AddExpenseScreen
+import com.relo.appie.presentation.ui.income.AddIncomeScreen
 import com.relo.appie.presentation.ui.project.AddProjectScreen
 import com.relo.appie.presentation.ui.project.ProjectDetailScreen
 import com.relo.appie.presentation.ui.project.ProjectListScreen
+import com.relo.appie.presentation.ui.profile.ProfileScreen
+import com.relo.appie.presentation.ui.reports.ProjectReportsScreen
 import com.relo.appie.presentation.ui.worker.AddWorkerScreen
 import com.relo.appie.presentation.ui.worker.WorkerListScreen
-import com.relo.appie.presentation.ui.expense.AddExpenseScreen
-import com.relo.appie.presentation.ui.income.AddIncomeScreen
-import com.relo.appie.presentation.ui.reports.ProjectReportsScreen
-import com.relo.appie.presentation.ui.auth.UserTypeSelectionScreen
-import com.relo.appie.presentation.ui.companion.CompanionProfileScreen
-import com.relo.appie.presentation.ui.companion.CompanionHomeScreen
-import com.relo.appie.domain.model.UserType
 
-/**
- * Navigation Graph for the app
- * Handles all screen navigation
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
- */
 @Composable
 fun NavGraph(
     navController: NavHostController,
@@ -58,28 +54,51 @@ fun NavGraph(
         return
     }
     
-    // Determine start destination based on login state
+    // Start destination: RoleSelection if not logged in, Dashboard if logged in
     val startDestination = when (currentUserState) {
         is UiState.Success -> Screen.Dashboard.route
-        else -> Screen.Login.route
+        else -> Screen.RoleSelection.route
     }
     
     NavHost(
         navController = navController,
         startDestination = startDestination
     ) {
-        // Authentication Flow
-        composable(Screen.Login.route) {
+        // Role Selection (First Screen)
+        composable(Screen.RoleSelection.route) {
+            RoleSelectionScreen(
+                onContractorSelected = {
+                    navController.navigate(Screen.Login.createRoute("contractor"))
+                },
+                onCompanionSelected = {
+                    navController.navigate(Screen.Login.createRoute("companion"))
+                }
+            )
+        }
+        
+        // Login with role parameter
+        composable(
+            route = Screen.Login.route,
+            arguments = listOf(navArgument("role") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val role = backStackEntry.arguments?.getString("role") ?: "contractor"
+            
             LoginScreen(
                 onNavigateToRegister = {
-                    navController.navigate(Screen.Register.route) {
+                    navController.navigate(Screen.Register.createRoute(role)) {
                         popUpTo(Screen.Login.route) { inclusive = false }
                     }
                 },
                 onNavigateToDashboard = {
-                    // Navigate to user type selection first
-                    navController.navigate(Screen.UserTypeSelection.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
+                    // Navigate to profile setup based on role
+                    if (role == "companion") {
+                        navController.navigate(Screen.CompanionProfile.route) {
+                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate(Screen.ContractorProfile.route) {
+                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                        }
                     }
                 },
                 onNavigateToForgotPassword = {
@@ -88,17 +107,28 @@ fun NavGraph(
             )
         }
         
-        composable(Screen.Register.route) {
+        // Register with role parameter
+        composable(
+            route = Screen.Register.route,
+            arguments = listOf(navArgument("role") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val role = backStackEntry.arguments?.getString("role") ?: "contractor"
+            
             RegisterScreen(
                 onNavigateToLogin = {
-                    navController.navigate(Screen.Login.route) {
+                    navController.navigate(Screen.Login.createRoute(role)) {
                         popUpTo(Screen.Register.route) { inclusive = true }
                     }
                 },
                 onNavigateToDashboard = {
-                    // Navigate to user type selection first
-                    navController.navigate(Screen.UserTypeSelection.route) {
-                        popUpTo(Screen.Register.route) { inclusive = true }
+                    if (role == "companion") {
+                        navController.navigate(Screen.CompanionProfile.route) {
+                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate(Screen.ContractorProfile.route) {
+                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -106,74 +136,67 @@ fun NavGraph(
         
         composable(Screen.ForgotPassword.route) {
             ForgotPasswordScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        // Contractor Profile Setup
+        composable(Screen.ContractorProfile.route) {
+            ContractorProfileScreen(
+                onProfileComplete = {
+                    navController.navigate(Screen.Dashboard.route) {
+                        popUpTo(Screen.ContractorProfile.route) { inclusive = true }
+                    }
                 }
             )
         }
         
-        // Main Dashboard
+        // Companion Profile Setup
+        composable(Screen.CompanionProfile.route) {
+            CompanionProfileScreen(
+                onProfileComplete = {
+                    navController.navigate(Screen.CompanionHome.route) {
+                        popUpTo(Screen.CompanionProfile.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        // Companion Home
+        composable(Screen.CompanionHome.route) {
+            CompanionHomeScreen(
+                onLogout = {
+                    authViewModel.signOut()
+                    navController.navigate(Screen.RoleSelection.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        // Contractor Dashboard
         composable(Screen.Dashboard.route) {
             DashboardScreen(
-                onNavigateToProjects = {
-                    navController.navigate(Screen.ProjectList.route)
-                },
-                onNavigateToWorkers = {
-                    navController.navigate(Screen.WorkerList.route)
-                },
-                onNavigateToAttendance = {
-                    navController.navigate(Screen.Attendance.route)
-                },
-                onNavigateToExpenses = {
-                    navController.navigate(Screen.AddExpense.route)
-                },
-                onNavigateToIncome = {
-                    navController.navigate(Screen.AddIncome.route)
-                },
-                onNavigateToReports = {
-                    navController.navigate(Screen.FinancialReport.route)
-                },
-                onNavigateToProfile = {
-                    navController.navigate(Screen.Profile.route)
-                },
+                onNavigateToProjects = { navController.navigate(Screen.ProjectList.route) },
+                onNavigateToWorkers = { navController.navigate(Screen.WorkerList.route) },
+                onNavigateToAttendance = { navController.navigate(Screen.Attendance.route) },
+                onNavigateToExpenses = { navController.navigate(Screen.AddExpense.route) },
+                onNavigateToIncome = { navController.navigate(Screen.AddIncome.route) },
+                onNavigateToReports = { navController.navigate(Screen.FinancialReport.route) },
+                onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                 onLogout = {
                     authViewModel.signOut()
-                    navController.navigate(Screen.Login.route) {
+                    navController.navigate(Screen.RoleSelection.route) {
                         popUpTo(0) { inclusive = true }
                     }
                 }
             )
         }
         
-        composable(Screen.Home.route) {
-            DashboardScreen(
-                onNavigateToProjects = {
-                    navController.navigate(Screen.ProjectList.route)
-                },
-                onNavigateToWorkers = {
-                    navController.navigate(Screen.WorkerList.route)
-                },
-                onNavigateToAttendance = {
-                    navController.navigate(Screen.Attendance.route)
-                },
-                onNavigateToExpenses = {
-                    navController.navigate(Screen.AddExpense.route)
-                },
-                onNavigateToIncome = {
-                    navController.navigate(Screen.AddIncome.route)
-                },
-                onNavigateToReports = {
-                    navController.navigate(Screen.FinancialReport.route)
-                },
-                onNavigateToProfile = {
-                    navController.navigate(Screen.Profile.route)
-                },
-                onLogout = {
-                    authViewModel.signOut()
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+        // Profile Screen
+        composable(Screen.Profile.route) {
+            ProfileScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         
@@ -188,49 +211,21 @@ fun NavGraph(
             )
         }
         
-        composable(Screen.AddProject.route) {
-            AddProjectScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onProjectCreated = { projectId ->
-                    navController.popBackStack()
-                }
-            )
-        }
-        
         composable(
             route = Screen.ProjectDetail.route,
-            arguments = listOf(
-                androidx.navigation.navArgument("projectId") { 
-                    type = androidx.navigation.NavType.StringType 
-                }
-            )
+            arguments = listOf(navArgument("projectId") { type = NavType.StringType })
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             ProjectDetailScreen(
                 projectId = projectId,
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToAddExpense = { pId ->
-                    navController.navigate("add_expense_project/$pId")
-                }
+                onNavigateToAddExpense = { navController.navigate(Screen.AddExpense.route) }
             )
         }
         
-        // Add Expense for specific project
-        composable(
-            route = "add_expense_project/{projectId}",
-            arguments = listOf(
-                androidx.navigation.navArgument("projectId") {
-                    type = androidx.navigation.NavType.StringType
-                }
-            )
-        ) { backStackEntry ->
-            val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
-            AddExpenseScreen(
-                projectId = projectId,
-                onNavigateBack = { navController.popBackStack() },
-                onExpenseCreated = {
-                    navController.popBackStack()
-                }
+        composable(Screen.AddProject.route) {
+            AddProjectScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         
@@ -238,100 +233,42 @@ fun NavGraph(
         composable(Screen.WorkerList.route) {
             WorkerListScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) },
-                onNavigateToDetail = { workerId ->
-                    // Detail screen not implemented yet - do nothing
-                }
+                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) }
             )
         }
         
         composable(Screen.AddWorker.route) {
             AddWorkerScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onWorkerCreated = {
-                    navController.popBackStack()
-                }
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         
-        // Attendance Management
+        // Attendance
         composable(Screen.Attendance.route) {
             AttendanceScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
         
-        // Expense Management
+        // Expenses
         composable(Screen.AddExpense.route) {
             AddExpenseScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onExpenseCreated = {
-                    navController.popBackStack()
-                }
-            )
-        }
-        
-        // Income Management
-        composable(Screen.AddIncome.route) {
-            AddIncomeScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onIncomeCreated = {
-                    navController.popBackStack()
-                }
-            )
-        }
-        
-        // TODO: Add remaining screens
-        // - WorkerDetailScreen
-        // - ExpenseListScreen
-        // - IncomeListScreen
-        
-        // Financial Reports
-        composable(Screen.FinancialReport.route) {
-            ProjectReportsScreen(
+                projectId = null,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
         
-        // User Type Selection (after login for new users)
-        composable(Screen.UserTypeSelection.route) {
-            UserTypeSelectionScreen(
-                onTypeSelected = { userType ->
-                    when (userType) {
-                        UserType.CONTRACTOR -> {
-                            navController.navigate(Screen.Dashboard.route) {
-                                popUpTo(Screen.UserTypeSelection.route) { inclusive = true }
-                            }
-                        }
-                        UserType.COMPANION -> {
-                            navController.navigate(Screen.CompanionProfile.route) {
-                                popUpTo(Screen.UserTypeSelection.route) { inclusive = true }
-                            }
-                        }
-                    }
-                }
+        // Income
+        composable(Screen.AddIncome.route) {
+            AddIncomeScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         
-        // Companion Flow
-        composable(Screen.CompanionProfile.route) {
-            CompanionProfileScreen(
-                onProfileComplete = {
-                    navController.navigate(Screen.CompanionHome.route) {
-                        popUpTo(Screen.CompanionProfile.route) { inclusive = true }
-                    }
-                }
-            )
-        }
-        
-        composable(Screen.CompanionHome.route) {
-            CompanionHomeScreen(
-                onLogout = {
-                    authViewModel.signOut()
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+        // Reports
+        composable(Screen.FinancialReport.route) {
+            ProjectReportsScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }

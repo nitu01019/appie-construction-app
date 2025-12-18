@@ -4,11 +4,21 @@ package com.relo.appie.presentation.navigation
  * Screen routes for Navigation
  */
 sealed class Screen(val route: String) {
+    // Role Selection (First Screen)
+    object RoleSelection : Screen("role_selection")
+    
     // Authentication
-    object Login : Screen("login")
-    object Register : Screen("register")
+    object Login : Screen("login/{role}") {
+        fun createRoute(role: String) = "login/$role"
+    }
+    object Register : Screen("register/{role}") {
+        fun createRoute(role: String) = "register/$role"
+    }
     object ForgotPassword : Screen("forgot_password")
     object UserTypeSelection : Screen("user_type_selection")
+    
+    // Contractor Profile Setup
+    object ContractorProfile : Screen("contractor_profile")
     
     // Main (Contractor)
     object Dashboard : Screen("dashboard")
