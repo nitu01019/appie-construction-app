@@ -21,7 +21,7 @@ class ProjectRepositoryImpl @Inject constructor(
         
         try {
             val snapshot = firestore.collection(projectsCollection)
-                .whereEqualTo("contractorId", contractorId)
+                .whereEqualTo("userId", contractorId)
                 .get()
                 .await()
 
@@ -40,7 +40,7 @@ class ProjectRepositoryImpl @Inject constructor(
         
         try {
             val snapshot = firestore.collection(projectsCollection)
-                .whereEqualTo("contractorId", contractorId)
+                .whereEqualTo("userId", contractorId)
                 .whereEqualTo("status", ProjectStatus.ONGOING.name)
                 .get()
                 .await()

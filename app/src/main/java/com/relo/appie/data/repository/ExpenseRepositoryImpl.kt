@@ -24,7 +24,7 @@ class ExpenseRepositoryImpl @Inject constructor(
         
         try {
             val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("contractorId", contractorId)
+                .whereEqualTo("userId", contractorId)
                 .get()
                 .await()
 
@@ -81,7 +81,7 @@ class ExpenseRepositoryImpl @Inject constructor(
         
         try {
             val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("contractorId", contractorId)
+                .whereEqualTo("userId", contractorId)
                 .whereEqualTo("month", month)
                 .whereEqualTo("year", year)
                 .get()
@@ -164,7 +164,7 @@ class ExpenseRepositoryImpl @Inject constructor(
         
         try {
             val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("contractorId", contractorId)
+                .whereEqualTo("userId", contractorId)
                 .get()
                 .await()
 
