@@ -172,4 +172,12 @@ object AppModule {
     ): com.relo.appie.domain.repository.AttendanceRepository {
         return com.relo.appie.data.repository.AttendanceRepositoryImpl(firestore)
     }
+
+    @Provides
+    @Singleton
+    fun provideDailyAccountingRepository(
+        firestore: com.google.firebase.firestore.FirebaseFirestore
+    ): com.relo.appie.domain.repository.DailyAccountingRepository {
+        return com.relo.appie.data.repository.DailyAccountingRepositoryImpl(firestore)
+    }
 }

@@ -1,12 +1,17 @@
 package com.relo.appie.presentation.ui.dashboard
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,19 +20,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.relo.appie.domain.model.DailyAccounting
 import com.relo.appie.domain.model.DashboardData
+import com.relo.appie.domain.model.MonthlyAccounting
 import com.relo.appie.domain.model.UiState
 
 /**
- * Dashboard Screen - As per PRD Feature: Dashboard
- * Shows real-time metrics: Projects, Workers, Expenses, Income, Profit/Loss
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
+ * Dashboard Screen with Voice Accounting
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,9 +42,35 @@ fun DashboardScreen(
     onNavigateToExpenses: () -> Unit,
     onNavigateToIncome: () -> Unit,
     onNavigateToReports: () -> Unit,
-    viewModel: DashboardViewModel = hiltViewModel()
+    viewModel: DashboardViewModel = hiltViewModel(),
+    voiceViewModel: VoiceAccountingViewModel = hiltViewModel()
 ) {
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
+    val todayAccounting by voiceViewModel.todayAccounting.collectAsStateWithLifecycle()
+    val monthlyAccounting by voiceViewModel.monthlyAccounting.collectAsStateWithLifecycle()
+    val isListening by voiceViewModel.isListening.collectAsStateWithLifecycle()
+    val feedbackMessage by voiceViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    
+    val context = LocalContext.current
+    
+    // Permission launcher
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceViewModel.startVoiceRecognition()
+        } else {
+            Toast.makeText(context, "Microphone permission required", Toast.LENGTH_SHORT).show()
+        }
+    }
+    
+    // Show feedback toast
+    LaunchedEffect(feedbackMessage) {
+        feedbackMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            voiceViewModel.clearFeedback()
+        }
+    }
     
     Scaffold(
         topBar = {
@@ -56,64 +86,121 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.refreshDashboard() }) {
+                    IconButton(onClick = { 
+                        viewModel.refreshDashboard()
+                        voiceViewModel.loadTodayAccounting()
+                        voiceViewModel.loadMonthlyAccounting()
+                    }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNavigateToProjects,
-                containerColor = MaterialTheme.colorScheme.primary
+            // Two FABs - Voice mic and Add
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add")
+                // Small FAB for add
+                SmallFloatingActionButton(
+                    onClick = onNavigateToProjects,
+                    containerColor = MaterialTheme.colorScheme.secondary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add")
+                }
+                
+                // Large FAB for voice - always visible
+                FloatingActionButton(
+                    onClick = {
+                        if (isListening) {
+                            voiceViewModel.stopVoiceRecognition()
+                        } else {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    containerColor = if (isListening) 
+                        MaterialTheme.colorScheme.error 
+                    else 
+                        MaterialTheme.colorScheme.primary
+                ) {
+                    AnimatedVisibility(
+                        visible = isListening,
+                        enter = scaleIn(),
+                        exit = scaleOut()
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = "Stop")
+                    }
+                    AnimatedVisibility(
+                        visible = !isListening,
+                        enter = scaleIn(),
+                        exit = scaleOut()
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = "Voice")
+                    }
+                }
             }
         }
     ) { paddingValues ->
-        when (dashboardState) {
-            is UiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-            is UiState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Text(
-                            text = (dashboardState as UiState.Error).message,
-                            color = MaterialTheme.colorScheme.error
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Voice prompt when listening
+            if (isListening) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
                         )
-                        Button(onClick = { viewModel.refreshDashboard() }) {
-                            Text("Retry")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Column {
+                                Text(
+                                    "Listening...",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Say: 'today expenses 100' or 'today income 500'",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
-            is UiState.Success -> {
-                val data = (dashboardState as UiState.Success).data
-                
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // Summary Cards Row
+            
+            // Today's Summary Card
+            item {
+                TodaySummaryCard(todayAccounting)
+            }
+            
+            // Monthly Summary Card
+            item {
+                MonthlySummaryCard(monthlyAccounting)
+            }
+            
+            // Summary Cards Row (from original dashboard)
+            when (dashboardState) {
+                is UiState.Success -> {
+                    val data = (dashboardState as UiState.Success).data
+                    
                     item {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -138,217 +225,289 @@ fun DashboardScreen(
                             }
                         }
                     }
+                }
+                else -> {}
+            }
+            
+            // Quick Actions
+            item {
+                Text(
+                    text = "Quick Actions",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    QuickActionCard(
+                        title = "Projects",
+                        icon = Icons.Default.Business,
+                        onClick = onNavigateToProjects,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionCard(
+                        title = "Workers",
+                        icon = Icons.Default.People,
+                        onClick = onNavigateToWorkers,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    QuickActionCard(
+                        title = "Attendance",
+                        icon = Icons.Default.CheckCircle,
+                        onClick = onNavigateToAttendance,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickActionCard(
+                        title = "Reports",
+                        icon = Icons.Default.BarChart,
+                        onClick = onNavigateToReports,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            
+            // View Reports Button
+            item {
+                OutlinedButton(
+                    onClick = onNavigateToReports,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Assessment, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("View Detailed Reports")
+                }
+            }
+            
+            item {
+                Spacer(modifier = Modifier.height(80.dp)) // Space for FAB
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodaySummaryCard(state: UiState<DailyAccounting>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Today,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    text = "Today's Summary",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            
+            when (state) {
+                is UiState.Success -> {
+                    val data = state.data
                     
-                    // Financial Overview
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "₹${formatAmount(data.totalIncome)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF4CAF50)
                             )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "This Month",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                
-                                // Income
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Default.ArrowUpward,
-                                            contentDescription = null,
-                                            tint = Color(0xFF4CAF50),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Income")
-                                    }
-                                    Text(
-                                        text = "₹${formatAmount(data.monthlyIncome)}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF4CAF50)
-                                    )
-                                }
-                                
-                                // Expenses
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Default.ArrowDownward,
-                                            contentDescription = null,
-                                            tint = Color(0xFFF44336),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Expenses")
-                                    }
-                                    Text(
-                                        text = "₹${formatAmount(data.monthlyExpenses)}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFF44336)
-                                    )
-                                }
-                                
-                                Divider()
-                                
-                                // Profit/Loss
-                                val profitLoss = data.monthlyIncome - data.monthlyExpenses
-                                val isProfit = profitLoss >= 0
-                                
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (isProfit) "Net Profit" else "Net Loss",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "₹${formatAmount(kotlin.math.abs(profitLoss))}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isProfit) Color(0xFF4CAF50) else Color(0xFFF44336)
-                                    )
-                                }
-                                
-                                if (isProfit) {
-                                    Text(
-                                        text = "✓ ${calculateMargin(profitLoss, data.monthlyIncome)}% margin",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF4CAF50)
-                                    )
-                                }
-                            }
+                            Text("Income", style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                    
-                    // Quick Actions
-                    item {
-                        Text(
-                            text = "Quick Actions",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            QuickActionCard(
-                                title = "Projects",
-                                icon = Icons.Default.Business,
-                                onClick = onNavigateToProjects,
-                                modifier = Modifier.weight(1f)
+                        
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "₹${formatAmount(data.totalExpenses)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF44336)
                             )
-                            QuickActionCard(
-                                title = "Workers",
-                                icon = Icons.Default.People,
-                                onClick = onNavigateToWorkers,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Text("Expenses", style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                    
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            QuickActionCard(
-                                title = "Attendance",
-                                icon = Icons.Default.CheckCircle,
-                                onClick = onNavigateToAttendance,
-                                modifier = Modifier.weight(1f)
+                        
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val profit = data.netProfit
+                            Text(
+                                "₹${formatAmount(kotlin.math.abs(profit))}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (profit >= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
                             )
-                            QuickActionCard(
-                                title = "Reports",
-                                icon = Icons.Default.BarChart,
-                                onClick = onNavigateToReports,
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                if (profit >= 0) "Profit" else "Loss", 
+                                style = MaterialTheme.typography.bodySmall
                             )
-                        }
-                    }
-                    
-                    // Today's Summary
-                    item {
-                        Text(
-                            text = "Today's Activity",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Today's Expenses")
-                                    Text(
-                                        text = "₹${formatAmount(data.todayExpenses)}",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Today's Income")
-                                    Text(
-                                        text = "₹${formatAmount(data.todayIncome)}",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    
-                    // View Reports Button
-                    item {
-                        OutlinedButton(
-                            onClick = onNavigateToReports,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Assessment, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("View Detailed Reports")
                         }
                     }
                 }
+                is UiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+                else -> {
+                    Text(
+                        "No data yet. Use voice to add!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            is UiState.Empty -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No data available")
+        }
+    }
+}
+
+@Composable
+private fun MonthlySummaryCard(state: UiState<MonthlyAccounting>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "This Month",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            
+            when (state) {
+                is UiState.Success -> {
+                    val data = state.data
+                    
+                    // Income
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.ArrowUpward,
+                                contentDescription = null,
+                                tint = Color(0xFF4CAF50),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Income")
+                        }
+                        Text(
+                            text = "₹${formatAmount(data.totalIncome)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4CAF50)
+                        )
+                    }
+                    
+                    // Expenses
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.ArrowDownward,
+                                contentDescription = null,
+                                tint = Color(0xFFF44336),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Expenses")
+                        }
+                        Text(
+                            text = "₹${formatAmount(data.totalExpenses)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF44336)
+                        )
+                    }
+                    
+                    Divider()
+                    
+                    // Profit/Loss
+                    val profit = data.netProfit
+                    val isProfit = profit >= 0
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isProfit) "Net Profit" else "Net Loss",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "₹${formatAmount(kotlin.math.abs(profit))}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isProfit) Color(0xFF4CAF50) else Color(0xFFF44336)
+                        )
+                    }
+                }
+                is UiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+                else -> {
+                    Text(
+                        "Start tracking to see monthly data",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -439,15 +598,7 @@ private fun formatAmount(amount: Double): String {
     return when {
         amount >= 10000000 -> "%.2fCr".format(amount / 10000000)
         amount >= 100000 -> "%.2fL".format(amount / 100000)
-        amount >= 1000 -> "%.2fK".format(amount / 1000)
+        amount >= 1000 -> "%.1fK".format(amount / 1000)
         else -> "%.0f".format(amount)
-    }
-}
-
-private fun calculateMargin(profit: Double, income: Double): String {
-    return if (income > 0) {
-        "%.1f".format((profit / income) * 100)
-    } else {
-        "0.0"
     }
 }
