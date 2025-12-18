@@ -27,12 +27,15 @@ class CompanionViewModel @Inject constructor(
     private val _profileState = MutableStateFlow<UiState<Companion?>>(UiState.Loading)
     val profileState: StateFlow<UiState<Companion?>> = _profileState.asStateFlow()
     
-    // Test Mode Flag
-    private val _isTestMode = MutableStateFlow(false)
-    val isTestMode: StateFlow<Boolean> = _isTestMode.asStateFlow()
+    private val _updateState = MutableStateFlow<UiState<Unit>>(UiState.Empty)
+    val updateState: StateFlow<UiState<Unit>> = _updateState.asStateFlow()
     
     private val userId: String?
         get() = auth.currentUser?.uid
+    
+    // Track if we're in "skip auth" mode (no authenticated user but still use real DB)
+    private val _isSkipMode = MutableStateFlow(false)
+    val isSkipMode: StateFlow<Boolean> = _isSkipMode.asStateFlow()
     
     init {
         checkExistingProfile()
@@ -43,8 +46,9 @@ class CompanionViewModel @Inject constructor(
             val uid = userId
             
             if (uid == null) {
-                // No authenticated user - load test mode data
-                loadTestModeData()
+                // No authenticated user - set empty state, not mock data
+                _isSkipMode.value = true
+                _profileState.value = UiState.Empty
                 return@launch
             }
             
@@ -53,8 +57,8 @@ class CompanionViewModel @Inject constructor(
                     is Resource.Loading -> _profileState.value = UiState.Loading
                     is Resource.Success -> _profileState.value = UiState.Success(resource.data)
                     is Resource.Error -> {
-                        // If error loading profile, fall back to test mode
-                        loadTestModeData()
+                        // Error loading - show error state, not mock data
+                        _profileState.value = UiState.Error(resource.message ?: "Failed to load profile")
                     }
                 }
             }
@@ -62,30 +66,32 @@ class CompanionViewModel @Inject constructor(
     }
     
     /**
-     * Load mock data for Test/Skip mode
-     * This allows UI testing without authentication
+     * Load a specific Companion by ID (for Skip Auth mode)
+     * This fetches real data from the database
      */
-    fun loadTestModeData() {
-        _isTestMode.value = true
-        
-        val mockCompanion = Companion(
-            companionId = "TEST_COMPANION_001",
-            contractorId = "TEST_CONTRACTOR",
-            userId = "TEST_USER",
-            name = "Test Companion",
-            phone = "9876543210",
-            identifier = "XXXX-XXXX-1234",
-            status = CompanionStatus.ACTIVE,
-            profilePhoto = "",
-            dailyWage = 500.0,
-            totalEarnings = 12500.0,
-            outstandingPayment = 1500.0,
-            totalDaysWorked = 25,
-            isCheckedIn = false,
-            createdAt = System.currentTimeMillis()
-        )
-        
-        _profileState.value = UiState.Success(mockCompanion)
+    fun loadCompanionById(companionId: String) {
+        viewModelScope.launch {
+            _profileState.value = UiState.Loading
+            
+            try {
+                // Fetch real companion from database by ID
+                companionRepository.getCompanionByUserId(companionId).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> _profileState.value = UiState.Loading
+                        is Resource.Success -> {
+                            if (resource.data != null) {
+                                _profileState.value = UiState.Success(resource.data)
+                            } else {
+                                _profileState.value = UiState.Error("Companion not found")
+                            }
+                        }
+                        is Resource.Error -> _profileState.value = UiState.Error(resource.message ?: "Error")
+                    }
+                }
+            } catch (e: Exception) {
+                _profileState.value = UiState.Error(e.message ?: "Failed to load companion")
+            }
+        }
     }
     
     fun createProfile(
@@ -142,14 +148,12 @@ class CompanionViewModel @Inject constructor(
     val attendanceState: StateFlow<UiState<Unit>> = _attendanceState.asStateFlow()
     
     fun checkIn() {
-        // In test mode, just update local state
-        if (_isTestMode.value) {
-            updateCheckedInState(true)
-            return
-        }
-        
         viewModelScope.launch {
-            val companion = (_profileState.value as? UiState.Success)?.data ?: return@launch
+            val companion = (_profileState.value as? UiState.Success)?.data ?: run {
+                // No companion loaded - update local state only (skip mode)
+                updateCheckedInState(true)
+                return@launch
+            }
             
             companionRepository.checkIn(companion.companionId).collect { resource ->
                 when (resource) {
@@ -165,14 +169,12 @@ class CompanionViewModel @Inject constructor(
     }
     
     fun checkOut() {
-        // In test mode, just update local state
-        if (_isTestMode.value) {
-            updateCheckedInState(false)
-            return
-        }
-        
         viewModelScope.launch {
-            val companion = (_profileState.value as? UiState.Success)?.data ?: return@launch
+            val companion = (_profileState.value as? UiState.Success)?.data ?: run {
+                // No companion loaded - update local state only (skip mode)
+                updateCheckedInState(false)
+                return@launch
+            }
             
             companionRepository.checkOut(companion.companionId).collect { resource ->
                 when (resource) {
