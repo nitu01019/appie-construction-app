@@ -66,4 +66,8 @@ sealed class Screen(val route: String) {
     // Settings
     object Settings : Screen("settings")
     object Profile : Screen("profile")
+    
+    // Contractor Pings
+    object WorkRequests : Screen("work_requests")
 }
+
