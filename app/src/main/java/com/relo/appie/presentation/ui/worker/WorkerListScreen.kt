@@ -201,49 +201,62 @@ fun WorkerCard(
                 Text(
                     text = worker.specialization.name,
                     style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 
+                Spacer(modifier = Modifier.height(4.dp))
+                
+                // Show Verification Status
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "₹${worker.dailyWage.toInt()}/${worker.paymentType.name}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    
-                    if (worker.outstandingPayment > 0) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.small
+                    if (worker.isVerified || worker.status == WorkerStatus.ACTIVE) {
+                        Icon(
+                            Icons.Default.CheckCircle, 
+                            contentDescription = "Verified",
+                            modifier = Modifier.size(16.dp),
+                            tint = Color(0xFF4CAF50) // Green
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            "Active",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF4CAF50)
+                        )
+                    } else {
+                        // Display OTP for Pending Workers
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                         ) {
-                            Text(
-                                text = "Outstanding: ₹${worker.outstandingPayment.toInt()}",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Key,
+                                    contentDescription = "OTP",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "OTP: ${worker.otp ?: "---"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
-                
-                // Status Badge
-                Surface(
-                    color = if (worker.status == WorkerStatus.ACTIVE) 
-                        Color(0xFF4CAF50) else Color(0xFF9E9E9E),
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = worker.status.name,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
-                    )
-                }
             }
+            
+            // Arrow
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
