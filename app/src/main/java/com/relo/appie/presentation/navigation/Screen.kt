@@ -2,19 +2,21 @@ package com.relo.appie.presentation.navigation
 
 /**
  * Screen routes for Navigation
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
  */
 sealed class Screen(val route: String) {
     // Authentication
     object Login : Screen("login")
     object Register : Screen("register")
     object ForgotPassword : Screen("forgot_password")
+    object UserTypeSelection : Screen("user_type_selection")
     
-    // Main
+    // Main (Contractor)
     object Dashboard : Screen("dashboard")
     object Home : Screen("home")
+    
+    // Companion (Worker)
+    object CompanionProfile : Screen("companion_profile")
+    object CompanionHome : Screen("companion_home")
     
     // Project
     object ProjectList : Screen("project_list")

@@ -28,6 +28,10 @@ import com.relo.appie.presentation.ui.worker.WorkerListScreen
 import com.relo.appie.presentation.ui.expense.AddExpenseScreen
 import com.relo.appie.presentation.ui.income.AddIncomeScreen
 import com.relo.appie.presentation.ui.reports.ProjectReportsScreen
+import com.relo.appie.presentation.ui.auth.UserTypeSelectionScreen
+import com.relo.appie.presentation.ui.companion.CompanionProfileScreen
+import com.relo.appie.presentation.ui.companion.CompanionHomeScreen
+import com.relo.appie.domain.model.UserType
 
 /**
  * Navigation Graph for the app
@@ -266,6 +270,48 @@ fun NavGraph(
         composable(Screen.FinancialReport.route) {
             ProjectReportsScreen(
                 onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        // User Type Selection (after login for new users)
+        composable(Screen.UserTypeSelection.route) {
+            UserTypeSelectionScreen(
+                onTypeSelected = { userType ->
+                    when (userType) {
+                        UserType.CONTRACTOR -> {
+                            navController.navigate(Screen.Dashboard.route) {
+                                popUpTo(Screen.UserTypeSelection.route) { inclusive = true }
+                            }
+                        }
+                        UserType.COMPANION -> {
+                            navController.navigate(Screen.CompanionProfile.route) {
+                                popUpTo(Screen.UserTypeSelection.route) { inclusive = true }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        
+        // Companion Flow
+        composable(Screen.CompanionProfile.route) {
+            CompanionProfileScreen(
+                onProfileComplete = {
+                    navController.navigate(Screen.CompanionHome.route) {
+                        popUpTo(Screen.CompanionProfile.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        composable(Screen.CompanionHome.route) {
+            CompanionHomeScreen(
+                onLogout = {
+                    authViewModel.signOut()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
             )
         }
     }
