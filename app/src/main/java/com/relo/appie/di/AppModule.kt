@@ -204,6 +204,15 @@ object AppModule {
     ): com.relo.appie.features.contractor_location.LocationService {
         return com.relo.appie.features.contractor_location.LocationService(context as android.app.Application)
     }
+
+    @Provides
+    @Singleton
+    fun provideLocationPersistenceService(
+        firestore: com.google.firebase.firestore.FirebaseFirestore
+    ): com.relo.appie.features.contractor_location.LocationPersistenceService {
+        return com.relo.appie.features.contractor_location.LocationPersistenceService(firestore)
+    }
 }
+
 
 
