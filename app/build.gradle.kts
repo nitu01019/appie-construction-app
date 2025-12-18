@@ -158,6 +158,9 @@ dependencies {
     // Play Services Auth (for Google Sign-In)
     implementation("com.google.android.gms:play-services-auth:20.7.0")
     
+    // Play Services Location (for GPS Location)
+    implementation("com.google.android.gms:play-services-location:21.0.1")
+    
     // CameraX for Camera Features
     val cameraxVersion = "1.3.1"
     implementation("androidx.camera:camera-core:$cameraxVersion")
