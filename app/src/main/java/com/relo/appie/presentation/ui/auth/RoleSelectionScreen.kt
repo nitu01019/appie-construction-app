@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,12 +23,16 @@ import com.relo.appie.presentation.theme.*
 
 /**
  * Role Selection Screen - First screen at app launch
- * User chooses Contractor or Companion before logging in
+ * User chooses from THREE explicit options:
+ * 1. Contractor - Manage projects, workers, expenses
+ * 2. Companion - Already assigned to a contractor
+ * 3. Find Work - Unassigned companion looking for contractors
  */
 @Composable
 fun RoleSelectionScreen(
     onContractorSelected: () -> Unit,
-    onCompanionSelected: () -> Unit
+    onCompanionSelected: () -> Unit,
+    onFindWorkSelected: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -42,7 +47,7 @@ fun RoleSelectionScreen(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(32.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // App Logo & Name
             Column(
@@ -62,7 +67,7 @@ fun RoleSelectionScreen(
                 )
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             
             Text(
                 "I am a...",
@@ -71,7 +76,7 @@ fun RoleSelectionScreen(
                 color = DeepNavy
             )
             
-            // Contractor Card
+            // 1. Contractor Card
             RoleCard(
                 title = "Contractor",
                 description = "Manage projects, workers, expenses and track everything",
@@ -80,13 +85,22 @@ fun RoleSelectionScreen(
                 onClick = onContractorSelected
             )
             
-            // Companion/Worker Card
+            // 2. Companion Card (Already Assigned)
             RoleCard(
-                title = "Worker",
-                description = "Join a contractor's team and get connected",
+                title = "Companion",
+                description = "Already assigned to a contractor's team",
                 icon = Icons.Default.Person,
                 backgroundColor = DeepNavy,
                 onClick = onCompanionSelected
+            )
+            
+            // 3. Find Work Card (NEW - Unassigned Companion)
+            RoleCard(
+                title = "Find Work",
+                description = "Looking for contractors nearby to join their team",
+                icon = Icons.Default.Search,
+                backgroundColor = Color(0xFF4CAF50), // Green color for action
+                onClick = onFindWorkSelected
             )
         }
     }
@@ -105,7 +119,7 @@ private fun RoleCard(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(130.dp),
+            .height(110.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = backgroundColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
@@ -113,29 +127,29 @@ private fun RoleCard(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(48.dp),
                 tint = Color.White
             )
             Column {
                 Text(
                     text = title,
-                    fontSize = 24.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = description,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     color = Color.White.copy(alpha = 0.85f),
-                    lineHeight = 18.sp
+                    lineHeight = 16.sp
                 )
             }
         }

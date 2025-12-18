@@ -74,6 +74,10 @@ fun NavGraph(
                 },
                 onCompanionSelected = {
                     navController.navigate(Screen.CompanionLogin.route)
+                },
+                onFindWorkSelected = {
+                    // Navigate directly to FindWork screen (no login required)
+                    navController.navigate(Screen.FindWork.route)
                 }
             )
         }
