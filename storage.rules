@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // TRIAL PERIOD - ALLOW ALL ACCESS
+    // TODO: Add proper security rules before production
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}

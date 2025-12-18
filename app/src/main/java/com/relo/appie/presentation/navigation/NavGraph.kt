@@ -1,0 +1,229 @@
+package com.relo.appie.presentation.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.ui.auth.AuthViewModel
+import com.relo.appie.presentation.ui.auth.ForgotPasswordScreen
+import com.relo.appie.presentation.ui.auth.LoginScreen
+import com.relo.appie.presentation.ui.auth.RegisterScreen
+// Removed old import - using DashboardScreen instead
+import com.relo.appie.presentation.ui.attendance.AttendanceScreen
+import com.relo.appie.presentation.ui.dashboard.DashboardScreen
+import com.relo.appie.presentation.ui.project.AddProjectScreen
+import com.relo.appie.presentation.ui.project.ProjectListScreen
+import com.relo.appie.presentation.ui.worker.AddWorkerScreen
+import com.relo.appie.presentation.ui.worker.WorkerListScreen
+import com.relo.appie.presentation.ui.expense.AddExpenseScreen
+import com.relo.appie.presentation.ui.income.AddIncomeScreen
+
+/**
+ * Navigation Graph for the app
+ * Handles all screen navigation
+ * 
+ * @author Construction Manager Pro Team
+ * @since 1.0.0
+ */
+@Composable
+fun NavGraph(
+    navController: NavHostController,
+    authViewModel: AuthViewModel = hiltViewModel()
+) {
+    val currentUserState by authViewModel.currentUserState.collectAsState()
+    
+    // Show loading screen while checking auth state
+    if (currentUserState is UiState.Loading) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    
+    // Determine start destination based on login state
+    val startDestination = when (currentUserState) {
+        is UiState.Success -> Screen.Dashboard.route
+        else -> Screen.Login.route
+    }
+    
+    NavHost(
+        navController = navController,
+        startDestination = startDestination
+    ) {
+        // Authentication Flow
+        composable(Screen.Login.route) {
+            LoginScreen(
+                onNavigateToRegister = {
+                    navController.navigate(Screen.Register.route) {
+                        popUpTo(Screen.Login.route) { inclusive = false }
+                    }
+                },
+                onNavigateToDashboard = {
+                    navController.navigate(Screen.Dashboard.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
+                    }
+                },
+                onNavigateToForgotPassword = {
+                    navController.navigate(Screen.ForgotPassword.route)
+                }
+            )
+        }
+        
+        composable(Screen.Register.route) {
+            RegisterScreen(
+                onNavigateToLogin = {
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(Screen.Register.route) { inclusive = true }
+                    }
+                },
+                onNavigateToDashboard = {
+                    navController.navigate(Screen.Dashboard.route) {
+                        popUpTo(Screen.Register.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        composable(Screen.ForgotPassword.route) {
+            ForgotPasswordScreen(
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        // Main Dashboard
+        composable(Screen.Dashboard.route) {
+            DashboardScreen(
+                onNavigateToProjects = {
+                    navController.navigate(Screen.ProjectList.route)
+                },
+                onNavigateToWorkers = {
+                    navController.navigate(Screen.WorkerList.route)
+                },
+                onNavigateToAttendance = {
+                    navController.navigate(Screen.Attendance.route)
+                },
+                onNavigateToExpenses = {
+                    navController.navigate(Screen.AddExpense.route)
+                },
+                onNavigateToIncome = {
+                    navController.navigate(Screen.AddIncome.route)
+                },
+                onNavigateToReports = {
+                    // Reports screen not implemented yet - do nothing to prevent crash
+                }
+            )
+        }
+        
+        composable(Screen.Home.route) {
+            DashboardScreen(
+                onNavigateToProjects = {
+                    navController.navigate(Screen.ProjectList.route)
+                },
+                onNavigateToWorkers = {
+                    navController.navigate(Screen.WorkerList.route)
+                },
+                onNavigateToAttendance = {
+                    navController.navigate(Screen.Attendance.route)
+                },
+                onNavigateToExpenses = {
+                    navController.navigate(Screen.AddExpense.route)
+                },
+                onNavigateToIncome = {
+                    navController.navigate(Screen.AddIncome.route)
+                },
+                onNavigateToReports = {
+                    // Reports screen not implemented yet - do nothing to prevent crash
+                }
+            )
+        }
+        
+        // Project Management
+        composable(Screen.ProjectList.route) {
+            ProjectListScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAdd = { navController.navigate(Screen.AddProject.route) },
+                onNavigateToDetail = { projectId ->
+                    // Detail screen not implemented yet - do nothing
+                }
+            )
+        }
+        
+        composable(Screen.AddProject.route) {
+            AddProjectScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onProjectCreated = { projectId ->
+                    // Just go back to list - detail screen not implemented yet
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        // Worker Management
+        composable(Screen.WorkerList.route) {
+            WorkerListScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAdd = { navController.navigate(Screen.AddWorker.route) },
+                onNavigateToDetail = { workerId ->
+                    // Detail screen not implemented yet - do nothing
+                }
+            )
+        }
+        
+        composable(Screen.AddWorker.route) {
+            AddWorkerScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onWorkerCreated = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        // Attendance Management
+        composable(Screen.Attendance.route) {
+            AttendanceScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        
+        // Expense Management
+        composable(Screen.AddExpense.route) {
+            AddExpenseScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onExpenseCreated = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        // Income Management
+        composable(Screen.AddIncome.route) {
+            AddIncomeScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onIncomeCreated = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        // TODO: Add remaining screens
+        // - ProjectDetailScreen
+        // - WorkerDetailScreen
+        // - ExpenseListScreen
+        // - IncomeListScreen
+        // - FinancialReportScreen
+    }
+}

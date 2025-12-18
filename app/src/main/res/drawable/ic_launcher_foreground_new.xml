@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive Icon Foreground - Construction Manager Pro with AI -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Center the icon in the safe zone (108dp with 66dp safe zone) -->
+    <group
+        android:translateX="21"
+        android:translateY="21">
+        
+        <!-- Hard hat / Safety helmet -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M33,10C23,10 15,16 15,24L15,30C15,30 15,34 19,34L47,34C51,34 51,30 51,30L51,24C51,16 43,10 33,10Z"/>
+        
+        <!-- Helmet brim with golden accent -->
+        <path
+            android:fillColor="#FFD700"
+            android:pathData="M11,30L55,30C57,30 59,32 59,34L59,38C59,40 57,42 55,42L11,42C9,42 7,40 7,38L7,34C7,32 9,30 11,30Z"/>
+        
+        <!-- AI Circuit Pattern on helmet -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#00E5FF"
+            android:strokeWidth="2"
+            android:pathData="M24,18L24,22M33,22L33,26M42,18L42,22M24,22L33,26L42,22"/>
+        
+        <!-- AI Neural nodes -->
+        <path
+            android:fillColor="#00E5FF"
+            android:pathData="M24,18m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"/>
+        <path
+            android:fillColor="#00E5FF"
+            android:pathData="M42,18m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"/>
+        <path
+            android:fillColor="#00E5FF"
+            android:pathData="M33,26m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"/>
+        
+        <!-- Management clipboard/checklist -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M23,44L43,44C45,44 47,46 47,48L47,62C47,64 45,66 43,66L23,66C21,66 19,64 19,62L19,48C19,46 21,44 23,44Z"/>
+        
+        <!-- Clipboard header -->
+        <path
+            android:fillColor="#FF6200EE"
+            android:pathData="M23,44L43,44L43,50L23,50Z"/>
+        
+        <!-- Task lines with checkmarks -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#424242"
+            android:strokeWidth="1.5"
+            android:pathData="M26,54L40,54M26,58L40,58M26,62L40,62"/>
+        
+        <!-- Green checkmarks -->
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#4CAF50"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M24,54L25.5,55.5L28,53"/>
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#4CAF50"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M24,58L25.5,59.5L28,57"/>
+        
+        <!-- Wrench tool (construction) -->
+        <path
+            android:fillColor="#9E9E9E"
+            android:pathData="M10,48L10,60L13,60L13,52L15,52C16.5,52 18,50.5 18,49L18,48L10,48Z"/>
+        
+        <!-- Hammer tool (construction) -->
+        <path
+            android:fillColor="#9E9E9E"
+            android:pathData="M48,48L48,49C48,50.5 49.5,52 51,52L53,52L53,60L56,60L56,48L48,48Z"/>
+        
+    </group>
+</vector>

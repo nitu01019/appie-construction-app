@@ -1,0 +1,33 @@
+package com.relo.appie.domain.model
+
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.ServerTimestamp
+
+/**
+ * Attendance model as per PRD Feature 4.3: Mark Attendance
+ * 
+ * @author Construction Manager Pro Team
+ * @since 1.0.0
+ */
+data class Attendance(
+    val attendanceId: String = "",
+    val workerId: String = "",
+    val userId: String = "",
+    val projectId: String = "",
+    val workerName: String = "",
+    @ServerTimestamp val date: Timestamp? = null,
+    val status: AttendanceStatus = AttendanceStatus.PRESENT,
+    val regularHours: Double = 8.0,
+    val overtimeHours: Double = 0.0,
+    val dailyWage: Double = 0.0,
+    val wageForDay: Double = 0.0, // Calculated
+    val notes: String = "",
+    @ServerTimestamp val markedAt: Timestamp? = null,
+    val markedBy: String = ""
+)
+
+enum class AttendanceStatus {
+    PRESENT,
+    ABSENT,
+    HALF_DAY
+}
