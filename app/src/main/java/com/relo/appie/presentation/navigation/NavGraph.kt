@@ -36,6 +36,7 @@ import com.relo.appie.presentation.ui.profile.ProfileScreen
 import com.relo.appie.presentation.ui.reports.ProjectReportsScreen
 import com.relo.appie.presentation.ui.worker.AddWorkerScreen
 import com.relo.appie.presentation.ui.worker.WorkerListScreen
+import com.relo.appie.presentation.ui.companion.FindWorkScreen
 
 @Composable
 fun NavGraph(
@@ -205,7 +206,17 @@ fun NavGraph(
                     navController.navigate(Screen.RoleSelection.route) {
                         popUpTo(0) { inclusive = true }
                     }
+                },
+                onNavigateToFindWork = {
+                    navController.navigate(Screen.FindWork.route)
                 }
+            )
+        }
+        
+        // Find Work (Companion)
+        composable(Screen.FindWork.route) {
+            FindWorkScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         

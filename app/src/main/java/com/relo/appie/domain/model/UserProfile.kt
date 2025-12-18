@@ -10,6 +10,7 @@ data class UserProfile(
     val avatarUrl: String? = null,
     val role: UserType = UserType.CONTRACTOR,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val location: Location = Location(),
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -18,3 +19,4 @@ enum class ThemePreference {
     DARK,
     SYSTEM
 }
+

@@ -13,6 +13,7 @@ data class Companion(
     val identifier: String = "",        // Optional identifier (Aadhar, etc.)
     val status: CompanionStatus = CompanionStatus.ACTIVE,
     val profilePhoto: String = "",
+    val location: Location = Location(),
     // Financial fields
     val dailyWage: Double = 0.0,
     val totalEarnings: Double = 0.0,

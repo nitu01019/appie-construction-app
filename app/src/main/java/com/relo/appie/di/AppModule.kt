@@ -188,4 +188,13 @@ object AppModule {
     ): com.relo.appie.domain.repository.CompanionRepository {
         return com.relo.appie.data.repository.CompanionRepositoryImpl(firestore)
     }
+
+    @Provides
+    @Singleton
+    fun provideWorkRequestRepository(
+        firestore: com.google.firebase.firestore.FirebaseFirestore
+    ): com.relo.appie.domain.repository.WorkRequestRepository {
+        return com.relo.appie.data.repository.WorkRequestRepositoryImpl(firestore)
+    }
 }
+

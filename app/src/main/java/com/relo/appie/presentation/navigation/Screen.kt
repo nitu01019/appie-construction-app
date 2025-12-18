@@ -33,6 +33,7 @@ sealed class Screen(val route: String) {
     // Companion
     object CompanionProfile : Screen("companion_profile")
     object CompanionHome : Screen("companion_home")
+    object FindWork : Screen("find_work")
     
     // Project
     object ProjectList : Screen("project_list")

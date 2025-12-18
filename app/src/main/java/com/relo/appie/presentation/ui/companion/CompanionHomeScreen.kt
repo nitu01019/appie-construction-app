@@ -36,6 +36,7 @@ import java.util.*
 @Composable
 fun CompanionHomeScreen(
     onLogout: () -> Unit,
+    onNavigateToFindWork: () -> Unit = {},
     viewModel: CompanionViewModel = hiltViewModel()
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
@@ -90,6 +91,29 @@ fun CompanionHomeScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        // Find Work Button - Primary Action
+                        Button(
+                            onClick = onNavigateToFindWork,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF2196F3)
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Find Work",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         
                         // Profile Header Card
                         Card(
