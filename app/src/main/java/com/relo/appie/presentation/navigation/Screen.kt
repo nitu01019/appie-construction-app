@@ -15,6 +15,9 @@ sealed class Screen(val route: String) {
         fun createRoute(role: String) = "register/$role"
     }
     object ForgotPassword : Screen("forgot_password")
+    object ProfileCheck : Screen("profile_check/{role}") {
+        fun createRoute(role: String) = "profile_check/$role"
+    }
     object UserTypeSelection : Screen("user_type_selection")
     
     // Companion Auth

@@ -30,6 +30,10 @@ class ProfileViewModel @Inject constructor(
     private val _updateState = MutableStateFlow<UiState<Unit>>(UiState.Empty)
     val updateState: StateFlow<UiState<Unit>> = _updateState.asStateFlow()
     
+    // Profile completion check
+    private val _isProfileComplete = MutableStateFlow<Boolean?>(null)
+    val isProfileComplete: StateFlow<Boolean?> = _isProfileComplete.asStateFlow()
+    
     private val userId: String?
         get() = auth.currentUser?.uid
         
@@ -46,6 +50,7 @@ class ProfileViewModel @Inject constructor(
             
             val uid = userId ?: run {
                 _profileState.value = UiState.Error("Not authenticated")
+                _isProfileComplete.value = false
                 return@launch
             }
             
@@ -59,16 +64,21 @@ class ProfileViewModel @Inject constructor(
                     )
                     if (profile != null) {
                         _profileState.value = UiState.Success(profile)
+                        // Profile is complete if name and phone are filled
+                        _isProfileComplete.value = profile.name.isNotBlank() && profile.phone.isNotBlank()
                     } else {
                         // Create default profile
                         createDefaultProfile(uid)
+                        _isProfileComplete.value = false
                     }
                 } else {
                     // Create default profile
                     createDefaultProfile(uid)
+                    _isProfileComplete.value = false
                 }
             } catch (e: Exception) {
                 _profileState.value = UiState.Error(e.message ?: "Failed to load profile")
+                _isProfileComplete.value = false
             }
         }
     }

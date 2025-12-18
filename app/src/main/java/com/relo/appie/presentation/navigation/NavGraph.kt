@@ -19,6 +19,7 @@ import com.relo.appie.domain.model.UserType
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 import com.relo.appie.presentation.ui.auth.ForgotPasswordScreen
 import com.relo.appie.presentation.ui.auth.LoginScreen
+import com.relo.appie.presentation.ui.auth.ProfileCheckScreen
 import com.relo.appie.presentation.ui.auth.RegisterScreen
 import com.relo.appie.presentation.ui.auth.RoleSelectionScreen
 import com.relo.appie.presentation.ui.attendance.AttendanceScreen
@@ -102,15 +103,9 @@ fun NavGraph(
                     }
                 },
                 onNavigateToDashboard = {
-                    // Navigate to profile setup based on role
-                    if (role == "companion") {
-                        navController.navigate(Screen.CompanionProfile.route) {
-                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
-                        }
-                    } else {
-                        navController.navigate(Screen.ContractorProfile.route) {
-                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
-                        }
+                    // Navigate to profile check - it will determine if profile is complete
+                    navController.navigate(Screen.ProfileCheck.createRoute(role)) {
+                        popUpTo(Screen.RoleSelection.route) { inclusive = true }
                     }
                 },
                 onNavigateToForgotPassword = {
@@ -133,13 +128,41 @@ fun NavGraph(
                     }
                 },
                 onNavigateToDashboard = {
+                    // Navigate to profile check - it will determine if profile is complete
+                    navController.navigate(Screen.ProfileCheck.createRoute(role)) {
+                        popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        // Profile Check - determines if profile is complete and routes accordingly
+        composable(
+            route = Screen.ProfileCheck.route,
+            arguments = listOf(navArgument("role") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val role = backStackEntry.arguments?.getString("role") ?: "contractor"
+            
+            ProfileCheckScreen(
+                onNavigateToProfile = {
                     if (role == "companion") {
                         navController.navigate(Screen.CompanionProfile.route) {
-                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                            popUpTo(Screen.ProfileCheck.route) { inclusive = true }
                         }
                     } else {
                         navController.navigate(Screen.ContractorProfile.route) {
-                            popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                            popUpTo(Screen.ProfileCheck.route) { inclusive = true }
+                        }
+                    }
+                },
+                onNavigateToDashboard = {
+                    if (role == "companion") {
+                        navController.navigate(Screen.CompanionHome.route) {
+                            popUpTo(Screen.ProfileCheck.route) { inclusive = true }
+                        }
+                    } else {
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(Screen.ProfileCheck.route) { inclusive = true }
                         }
                     }
                 }
