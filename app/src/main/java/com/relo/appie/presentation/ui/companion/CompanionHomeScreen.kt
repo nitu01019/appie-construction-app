@@ -39,6 +39,7 @@ fun CompanionHomeScreen(
     viewModel: CompanionViewModel = hiltViewModel()
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val isTestMode by viewModel.isTestMode.collectAsStateWithLifecycle()
     var isCheckedIn by remember { mutableStateOf(false) }
     val currentTime = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date()) }
     val currentDate = remember { SimpleDateFormat("EEEE, MMM dd", Locale.getDefault()).format(Date()) }
@@ -89,6 +90,37 @@ fun CompanionHomeScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        // Test Mode Banner
+                        if (isTestMode) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Color(0xFFFFC107)
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Science,
+                                        contentDescription = null,
+                                        tint = Color.Black
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        "TEST MODE - Data is simulated",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Black
+                                    )
+                                }
+                            }
+                        }
+                        
                         // Profile Header Card
                         Card(
                             modifier = Modifier.fillMaxWidth(),

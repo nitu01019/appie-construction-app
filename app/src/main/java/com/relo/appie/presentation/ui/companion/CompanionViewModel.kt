@@ -27,6 +27,10 @@ class CompanionViewModel @Inject constructor(
     private val _profileState = MutableStateFlow<UiState<Companion?>>(UiState.Loading)
     val profileState: StateFlow<UiState<Companion?>> = _profileState.asStateFlow()
     
+    // Test Mode Flag
+    private val _isTestMode = MutableStateFlow(false)
+    val isTestMode: StateFlow<Boolean> = _isTestMode.asStateFlow()
+    
     private val userId: String?
         get() = auth.currentUser?.uid
     
@@ -36,15 +40,52 @@ class CompanionViewModel @Inject constructor(
     
     fun checkExistingProfile() {
         viewModelScope.launch {
-            val uid = userId ?: return@launch
+            val uid = userId
+            
+            if (uid == null) {
+                // No authenticated user - load test mode data
+                loadTestModeData()
+                return@launch
+            }
+            
             companionRepository.getCompanionByUserId(uid).collect { resource ->
                 when (resource) {
                     is Resource.Loading -> _profileState.value = UiState.Loading
                     is Resource.Success -> _profileState.value = UiState.Success(resource.data)
-                    is Resource.Error -> _profileState.value = UiState.Error(resource.message ?: "Error")
+                    is Resource.Error -> {
+                        // If error loading profile, fall back to test mode
+                        loadTestModeData()
+                    }
                 }
             }
         }
+    }
+    
+    /**
+     * Load mock data for Test/Skip mode
+     * This allows UI testing without authentication
+     */
+    fun loadTestModeData() {
+        _isTestMode.value = true
+        
+        val mockCompanion = Companion(
+            companionId = "TEST_COMPANION_001",
+            contractorId = "TEST_CONTRACTOR",
+            userId = "TEST_USER",
+            name = "Test Companion",
+            phone = "9876543210",
+            identifier = "XXXX-XXXX-1234",
+            status = CompanionStatus.ACTIVE,
+            profilePhoto = "",
+            dailyWage = 500.0,
+            totalEarnings = 12500.0,
+            outstandingPayment = 1500.0,
+            totalDaysWorked = 25,
+            isCheckedIn = false,
+            createdAt = System.currentTimeMillis()
+        )
+        
+        _profileState.value = UiState.Success(mockCompanion)
     }
     
     fun createProfile(
@@ -53,6 +94,12 @@ class CompanionViewModel @Inject constructor(
         contractorId: String,
         identifier: String
     ) {
+        // Prevent writes in test mode
+        if (_isTestMode.value) {
+            _createState.value = UiState.Error("Cannot create profile in Test Mode")
+            return
+        }
+        
         viewModelScope.launch {
             val uid = userId ?: run {
                 _createState.value = UiState.Error("Not authenticated")
@@ -95,3 +142,4 @@ class CompanionViewModel @Inject constructor(
         return state is UiState.Success && state.data != null
     }
 }
+
