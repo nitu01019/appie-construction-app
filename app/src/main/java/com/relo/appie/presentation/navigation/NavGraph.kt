@@ -71,12 +71,24 @@ fun NavGraph(
                     navController.navigate(Screen.Login.createRoute("contractor"))
                 },
                 onCompanionSelected = {
-                    navController.navigate(Screen.Login.createRoute("companion"))
+                    navController.navigate(Screen.CompanionLogin.route)
                 }
             )
         }
         
-        // Login with role parameter
+        // Companion Login (Phone + OTP)
+        composable(Screen.CompanionLogin.route) {
+            com.relo.appie.presentation.ui.companion.CompanionLoginScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onLoginSuccess = {
+                    navController.navigate(Screen.CompanionHome.route) {
+                        popUpTo(Screen.RoleSelection.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        // Login with role parameter (Contractor only now effectively)
         composable(
             route = Screen.Login.route,
             arguments = listOf(navArgument("role") { type = NavType.StringType })

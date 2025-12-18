@@ -29,6 +29,9 @@ data class Worker(
     val totalDaysWorked: Int = 0,
     val outstandingPayment: Double = 0.0,
     val rating: Double = 0.0,
+    val otp: String? = null,
+    val otpExpiresAt: Long? = null,
+    val isVerified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

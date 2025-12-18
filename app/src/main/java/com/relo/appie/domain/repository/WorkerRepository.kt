@@ -12,4 +12,9 @@ interface WorkerRepository {
     suspend fun updateWorker(worker: Worker, photoUri: Uri? = null): Flow<Resource<Worker>>
     suspend fun deleteWorker(workerId: String): Flow<Resource<Boolean>>
     suspend fun updateWorkerExpenses(workerId: String, amount: Double): Flow<Resource<Boolean>>
+    
+    // Auth Methods
+    suspend fun generateOtp(workerId: String): Flow<Resource<String>>
+    suspend fun verifyOtp(phone: String, otp: String): Flow<Resource<Worker>>
+    suspend fun getWorkerByPhone(phone: String): Flow<Resource<Worker>>
 }

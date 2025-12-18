@@ -17,6 +17,9 @@ sealed class Screen(val route: String) {
     object ForgotPassword : Screen("forgot_password")
     object UserTypeSelection : Screen("user_type_selection")
     
+    // Companion Auth
+    object CompanionLogin : Screen("companion_login")
+    
     // Contractor Profile Setup
     object ContractorProfile : Screen("contractor_profile")
     

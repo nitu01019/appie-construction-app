@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
+import kotlin.random.Random
 
 class WorkerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
@@ -76,6 +77,17 @@ class WorkerRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
+            // Check if phone number is unique
+            val existing = firestore.collection(workersCollection)
+                .whereEqualTo("phone", worker.phone)
+                .get()
+                .await()
+                
+            if (!existing.isEmpty) {
+                emit(Resource.Error("Worker with phone ${worker.phone} already exists"))
+                return@flow
+            }
+
             val docRef = firestore.collection(workersCollection).document()
             
             val photoUrl = if (photoUri != null) {
@@ -84,9 +96,16 @@ class WorkerRepositoryImpl @Inject constructor(
                 ""
             }
             
+            // Generate initial OTP
+            val otp = String.format("%06d", Random.nextInt(999999))
+            val expiresAt = System.currentTimeMillis() + (15 * 60 * 1000) // 15 mins
+            
             val workerWithId = worker.copy(
                 workerId = docRef.id,
-                photo = photoUrl
+                photo = photoUrl,
+                otp = otp,
+                otpExpiresAt = expiresAt,
+                isVerified = false
             )
             
             docRef.set(workerWithId).await()
@@ -148,35 +167,135 @@ class WorkerRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
-            val workerDoc = firestore.collection(workersCollection)
-                .document(workerId)
-                .get()
-                .await()
-
-            val currentExpenses = workerDoc.getDouble("totalExpenses") ?: 0.0
-            val newTotal = currentExpenses + amount
-
-            firestore.collection(workersCollection)
-                .document(workerId)
-                .update("totalExpenses", newTotal)
-                .await()
+            val docRef = firestore.collection(workersCollection).document(workerId)
             
+            firestore.runTransaction { transaction ->
+                val snapshot = transaction.get(docRef)
+                val currentEarnings = snapshot.getDouble("totalEarnings") ?: 0.0
+                val currentOutstanding = snapshot.getDouble("outstandingPayment") ?: 0.0
+                
+                transaction.update(docRef, "totalEarnings", currentEarnings + amount)
+                transaction.update(docRef, "outstandingPayment", currentOutstanding + amount)
+            }.await()
+
             // Invalidate cache
             cacheManager.invalidatePrefix(CacheManager.KEY_WORKERS)
             
             emit(Resource.Success(true))
         } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to update worker expenses"))
+            emit(Resource.Error(e.message ?: "Failed to update worker total"))
+        }
+    }
+    
+    // Auth Implementation
+    
+    override suspend fun generateOtp(workerId: String): Flow<Resource<String>> = flow {
+        emit(Resource.Loading())
+        try {
+            val otp = String.format("%06d", Random.nextInt(999999))
+            val expiresAt = System.currentTimeMillis() + (15 * 60 * 1000) // 15 mins
+            
+            firestore.collection(workersCollection)
+                .document(workerId)
+                .update(
+                    mapOf(
+                        "otp" to otp,
+                        "otpExpiresAt" to expiresAt
+                    )
+                ).await()
+                
+            emit(Resource.Success(otp))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Failed to generate OTP"))
+        }
+    }
+
+    override suspend fun verifyOtp(phone: String, otp: String): Flow<Resource<Worker>> = flow {
+        emit(Resource.Loading())
+        try {
+            // Find worker by phone
+            val snapshot = firestore.collection(workersCollection)
+                .whereEqualTo("phone", phone)
+                .get()
+                .await()
+                
+            if (snapshot.isEmpty) {
+                emit(Resource.Error("Worker not found with phone: $phone"))
+                return@flow
+            }
+            
+            val doc = snapshot.documents[0]
+            val worker = doc.toObject(Worker::class.java)
+            
+            if (worker == null) {
+                emit(Resource.Error("Data error"))
+                return@flow
+            }
+            
+            // Verify OTP
+            val savedOtp = worker.otp
+            val expiresAt = worker.otpExpiresAt ?: 0
+            
+            if (savedOtp != otp) {
+                emit(Resource.Error("Invalid OTP"))
+                return@flow
+            }
+            
+            if (System.currentTimeMillis() > expiresAt) {
+                emit(Resource.Error("OTP Expired"))
+                return@flow
+            }
+            
+            // Update verified status and clear OTP
+            firestore.collection(workersCollection)
+                .document(worker.workerId)
+                .update(
+                    mapOf(
+                        "isVerified" to true,
+                        // "otp" to null, // Keep OTP for now or clear it? Keeping for debugging
+                        "status" to "ACTIVE"
+                    )
+                ).await()
+                
+            // Return updated worker
+            emit(Resource.Success(worker.copy(isVerified = true)))
+            
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Verification failed"))
+        }
+    }
+
+    override suspend fun getWorkerByPhone(phone: String): Flow<Resource<Worker>> = flow {
+        emit(Resource.Loading())
+        try {
+            val snapshot = firestore.collection(workersCollection)
+                .whereEqualTo("phone", phone)
+                .get()
+                .await()
+                
+            if (snapshot.isEmpty) {
+                emit(Resource.Error("Worker not found"))
+                return@flow
+            }
+            
+            val worker = snapshot.documents[0].toObject(Worker::class.java)
+            if (worker != null) {
+                emit(Resource.Success(worker))
+            } else {
+                emit(Resource.Error("Worker data invalid"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Find failed"))
         }
     }
 
     private suspend fun uploadWorkerPhoto(workerId: String, uri: Uri): String {
-        val fileName = "$workerId-${System.currentTimeMillis()}.jpg"
-        val storageRef = storage.reference
-            .child(workerPhotosPath)
-            .child(fileName)
-
-        storageRef.putFile(uri).await()
-        return storageRef.downloadUrl.await().toString()
+        return try {
+            val ref = storage.reference.child("$workerPhotosPath/$workerId.jpg")
+            ref.putFile(uri).await()
+            ref.downloadUrl.await().toString()
+        } catch (e: Exception) {
+            throw e
+        }
     }
 }
