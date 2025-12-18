@@ -20,6 +20,7 @@ import coil.compose.AsyncImage
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.ProjectListShimmer
 
 /**
  * ProjectListScreen - Display all projects
@@ -65,14 +66,8 @@ fun ProjectListScreen(
     ) { paddingValues ->
         when (projectsState) {
             is UiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+                // Shimmer loading - partial pre-rendering
+                ProjectListShimmer(count = 4)
             }
             is UiState.Error -> {
                 Box(

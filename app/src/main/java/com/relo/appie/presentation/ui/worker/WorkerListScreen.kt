@@ -22,6 +22,7 @@ import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.domain.model.WorkerStatus
+import com.relo.appie.presentation.components.WorkerListShimmer
 
 /**
  * WorkerListScreen - Display all workers
@@ -67,14 +68,8 @@ fun WorkerListScreen(
     ) { paddingValues ->
         when (workersState) {
             is UiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+                // Shimmer loading - partial pre-rendering
+                WorkerListShimmer(count = 4)
             }
             is UiState.Error -> {
                 Box(
