@@ -33,4 +33,15 @@ interface CompanionRepository {
      * Check if companion profile exists for user
      */
     suspend fun hasCompanionProfile(userId: String): Boolean
+    
+    /**
+     * Record check-in timestamp for companion
+     */
+    suspend fun checkIn(companionId: String): Flow<Resource<Long>>
+    
+    /**
+     * Record check-out timestamp for companion  
+     */
+    suspend fun checkOut(companionId: String): Flow<Resource<Long>>
 }
+

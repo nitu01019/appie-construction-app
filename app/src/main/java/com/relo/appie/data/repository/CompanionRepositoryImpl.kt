@@ -97,4 +97,51 @@ class CompanionRepositoryImpl @Inject constructor(
             false
         }
     }
+    
+    override suspend fun checkIn(companionId: String): Flow<Resource<Long>> = flow {
+        emit(Resource.Loading())
+        
+        try {
+            val timestamp = System.currentTimeMillis()
+            
+            firestore.collection(collection)
+                .document(companionId)
+                .update(
+                    mapOf(
+                        "lastCheckIn" to timestamp,
+                        "isCheckedIn" to true
+                    )
+                ).await()
+            
+            emit(Resource.Success(timestamp))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Failed to check in"))
+        }
+    }
+    
+    override suspend fun checkOut(companionId: String): Flow<Resource<Long>> = flow {
+        emit(Resource.Loading())
+        
+        try {
+            val timestamp = System.currentTimeMillis()
+            
+            // Update check out and increment days worked
+            firestore.runTransaction { transaction ->
+                val docRef = firestore.collection(collection).document(companionId)
+                val snapshot = transaction.get(docRef)
+                val currentDays = snapshot.getLong("totalDaysWorked") ?: 0
+                
+                transaction.update(docRef, mapOf(
+                    "lastCheckOut" to timestamp,
+                    "isCheckedIn" to false,
+                    "totalDaysWorked" to currentDays + 1
+                ))
+            }.await()
+            
+            emit(Resource.Success(timestamp))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Failed to check out"))
+        }
+    }
 }
+

@@ -137,9 +137,71 @@ class CompanionViewModel @Inject constructor(
         }
     }
     
+    // Attendance State
+    private val _attendanceState = MutableStateFlow<UiState<Unit>>(UiState.Empty)
+    val attendanceState: StateFlow<UiState<Unit>> = _attendanceState.asStateFlow()
+    
+    fun checkIn() {
+        // In test mode, just update local state
+        if (_isTestMode.value) {
+            updateCheckedInState(true)
+            return
+        }
+        
+        viewModelScope.launch {
+            val companion = (_profileState.value as? UiState.Success)?.data ?: return@launch
+            
+            companionRepository.checkIn(companion.companionId).collect { resource ->
+                when (resource) {
+                    is Resource.Loading -> _attendanceState.value = UiState.Loading
+                    is Resource.Success -> {
+                        _attendanceState.value = UiState.Success(Unit)
+                        updateCheckedInState(true, resource.data)
+                    }
+                    is Resource.Error -> _attendanceState.value = UiState.Error(resource.message ?: "Check-in failed")
+                }
+            }
+        }
+    }
+    
+    fun checkOut() {
+        // In test mode, just update local state
+        if (_isTestMode.value) {
+            updateCheckedInState(false)
+            return
+        }
+        
+        viewModelScope.launch {
+            val companion = (_profileState.value as? UiState.Success)?.data ?: return@launch
+            
+            companionRepository.checkOut(companion.companionId).collect { resource ->
+                when (resource) {
+                    is Resource.Loading -> _attendanceState.value = UiState.Loading
+                    is Resource.Success -> {
+                        _attendanceState.value = UiState.Success(Unit)
+                        updateCheckedInState(false, resource.data)
+                    }
+                    is Resource.Error -> _attendanceState.value = UiState.Error(resource.message ?: "Check-out failed")
+                }
+            }
+        }
+    }
+    
+    private fun updateCheckedInState(isCheckedIn: Boolean, timestamp: Long? = null) {
+        val currentState = _profileState.value
+        if (currentState is UiState.Success && currentState.data != null) {
+            val updatedCompanion = currentState.data.copy(
+                isCheckedIn = isCheckedIn,
+                lastCheckIn = if (isCheckedIn) (timestamp ?: System.currentTimeMillis()) else currentState.data.lastCheckIn,
+                lastCheckOut = if (!isCheckedIn) (timestamp ?: System.currentTimeMillis()) else currentState.data.lastCheckOut,
+                totalDaysWorked = if (!isCheckedIn) currentState.data.totalDaysWorked + 1 else currentState.data.totalDaysWorked
+            )
+            _profileState.value = UiState.Success(updatedCompanion)
+        }
+    }
+    
     fun hasProfile(): Boolean {
         val state = _profileState.value
         return state is UiState.Success && state.data != null
     }
 }
-

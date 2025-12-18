@@ -40,7 +40,7 @@ fun CompanionHomeScreen(
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val isTestMode by viewModel.isTestMode.collectAsStateWithLifecycle()
-    var isCheckedIn by remember { mutableStateOf(false) }
+    val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
     val currentTime = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date()) }
     val currentDate = remember { SimpleDateFormat("EEEE, MMM dd", Locale.getDefault()).format(Date()) }
     
@@ -206,6 +206,9 @@ fun CompanionHomeScreen(
                         )
                         
                         // Check In/Out Card
+                        val isCheckedIn = companion.isCheckedIn
+                        val isAttendanceLoading = attendanceState is UiState.Loading
+                        
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
@@ -240,7 +243,9 @@ fun CompanionHomeScreen(
                                 Spacer(modifier = Modifier.height(16.dp))
                                 
                                 Button(
-                                    onClick = { isCheckedIn = !isCheckedIn },
+                                    onClick = { 
+                                        if (isCheckedIn) viewModel.checkOut() else viewModel.checkIn()
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(56.dp),
@@ -249,18 +254,27 @@ fun CompanionHomeScreen(
                                             MaterialTheme.colorScheme.error 
                                         else Color(0xFF4CAF50)
                                     ),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !isAttendanceLoading
                                 ) {
-                                    Icon(
-                                        if (isCheckedIn) Icons.Default.Close else Icons.Default.Check,
-                                        contentDescription = null
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        if (isCheckedIn) "Check Out" else "Check In",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    if (isAttendanceLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            if (isCheckedIn) Icons.Default.Close else Icons.Default.Check,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            if (isCheckedIn) "Check Out" else "Check In",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
