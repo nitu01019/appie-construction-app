@@ -245,10 +245,7 @@ fun ContractorProfileScreen(
                 onClick = {
                     var isValid = true
                     
-                    if (selectedImageUri == null) {
-                        photoError = "Profile photo is required"
-                        isValid = false
-                    }
+                    // Photo is now optional - no validation needed
                     
                     if (name.isBlank()) {
                         nameError = "Name is required"

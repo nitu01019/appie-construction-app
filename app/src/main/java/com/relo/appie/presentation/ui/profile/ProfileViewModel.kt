@@ -96,18 +96,23 @@ class ProfileViewModel @Inject constructor(
             _updateState.value = UiState.Loading
             
             val uid = userId ?: run {
-                _updateState.value = UiState.Error("Not authenticated")
+                _updateState.value = UiState.Error("Not authenticated. Please login again.")
                 return@launch
             }
             
             try {
                 var photoUrl = ""
                 
-                // Upload photo if selected
+                // Upload photo if selected (non-fatal if fails)
                 if (photoUri != null) {
-                    val photoRef = storage.reference.child("profile_photos/$uid.jpg")
-                    photoRef.putFile(photoUri).await()
-                    photoUrl = photoRef.downloadUrl.await().toString()
+                    try {
+                        val photoRef = storage.reference.child("profile_photos/$uid.jpg")
+                        photoRef.putFile(photoUri).await()
+                        photoUrl = photoRef.downloadUrl.await().toString()
+                    } catch (photoError: Exception) {
+                        // Log but continue - photo upload is not critical
+                        android.util.Log.e("ProfileViewModel", "Photo upload failed: ${photoError.message}")
+                    }
                 }
                 
                 // Update Firestore
@@ -119,6 +124,7 @@ class ProfileViewModel @Inject constructor(
                 if (photoUrl.isNotBlank()) {
                     updates["profilePhoto"] = photoUrl
                 }
+                
                 // Use set with merge to handle both new and existing documents
                 firestore.collection("users").document(uid)
                     .set(updates, com.google.firebase.firestore.SetOptions.merge())
@@ -128,12 +134,16 @@ class ProfileViewModel @Inject constructor(
                 loadProfile() // Reload
                 
             } catch (e: Exception) {
+                android.util.Log.e("ProfileViewModel", "Profile save failed: ${e.message}", e)
                 val errorMessage = when {
-                    e.message?.contains("permission", ignoreCase = true) == true -> 
-                        "Permission denied. Please check your connection."
+                    e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true -> 
+                        "Permission denied. Check Firebase rules."
+                    e.message?.contains("UNAVAILABLE", ignoreCase = true) == true || 
                     e.message?.contains("network", ignoreCase = true) == true -> 
-                        "Network error. Please try again."
-                    else -> "Unable to save profile. Please try again."
+                        "Network error. Please check your connection."
+                    e.message?.contains("NOT_FOUND", ignoreCase = true) == true ->
+                        "User not found. Please login again."
+                    else -> "Save failed: ${e.message ?: "Unknown error"}"
                 }
                 _updateState.value = UiState.Error(errorMessage)
             }
