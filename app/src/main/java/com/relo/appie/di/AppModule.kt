@@ -196,5 +196,14 @@ object AppModule {
     ): com.relo.appie.domain.repository.WorkRequestRepository {
         return com.relo.appie.data.repository.WorkRequestRepositoryImpl(firestore)
     }
+
+    @Provides
+    @Singleton
+    fun provideLocationService(
+        @ApplicationContext context: Context
+    ): com.relo.appie.features.contractor_location.LocationService {
+        return com.relo.appie.features.contractor_location.LocationService(context as android.app.Application)
+    }
 }
+
 
