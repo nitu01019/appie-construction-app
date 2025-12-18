@@ -119,14 +119,23 @@ class ProfileViewModel @Inject constructor(
                 if (photoUrl.isNotBlank()) {
                     updates["profilePhoto"] = photoUrl
                 }
-                
-                firestore.collection("users").document(uid).update(updates).await()
+                // Use set with merge to handle both new and existing documents
+                firestore.collection("users").document(uid)
+                    .set(updates, com.google.firebase.firestore.SetOptions.merge())
+                    .await()
                 
                 _updateState.value = UiState.Success(Unit)
                 loadProfile() // Reload
                 
             } catch (e: Exception) {
-                _updateState.value = UiState.Error(e.message ?: "Failed to update profile")
+                val errorMessage = when {
+                    e.message?.contains("permission", ignoreCase = true) == true -> 
+                        "Permission denied. Please check your connection."
+                    e.message?.contains("network", ignoreCase = true) == true -> 
+                        "Network error. Please try again."
+                    else -> "Unable to save profile. Please try again."
+                }
+                _updateState.value = UiState.Error(errorMessage)
             }
         }
     }

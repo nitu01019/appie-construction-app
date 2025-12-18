@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -43,6 +45,11 @@ fun ContractorProfileScreen(
     var phone by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     
+    // Validation State
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
+    var photoError by remember { mutableStateOf<String?>(null) }
+    
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     
@@ -50,6 +57,7 @@ fun ContractorProfileScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         selectedImageUri = uri
+        if (uri != null) photoError = null
     }
     
     LaunchedEffect(updateState) {
@@ -59,24 +67,27 @@ fun ContractorProfileScreen(
                 onProfileComplete()
             }
             is UiState.Error -> {
-                Toast.makeText(context, (updateState as UiState.Error).message, Toast.LENGTH_LONG).show()
+                // Keep the error displayed in the UI or show a Snackbar, 
+                // but we also have validation errors handling local checks.
             }
             else -> {}
         }
     }
     
     Scaffold(
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.background, // Use theme background
         topBar = {
             TopAppBar(
                 title = { 
                     Text(
                         "Complete Your Profile",
-                        color = DeepNavy,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { paddingValues ->
@@ -94,7 +105,10 @@ fun ContractorProfileScreen(
                 modifier = Modifier
                     .size(140.dp)
                     .clip(CircleShape)
-                    .background(Lavender)
+                    .background(
+                        if (photoError != null) MaterialTheme.colorScheme.errorContainer 
+                        else MaterialTheme.colorScheme.primaryContainer
+                    )
                     .clickable { imagePicker.launch("image/*") },
                 contentAlignment = Alignment.Center
             ) {
@@ -113,23 +127,30 @@ fun ContractorProfileScreen(
                             Icons.Default.CameraAlt,
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
-                            tint = DeepPurple
+                            tint = if (photoError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "Add Photo",
                             fontSize = 12.sp,
-                            color = DeepPurple
+                            color = if (photoError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
                     }
                 }
             }
             
-            if (selectedImageUri == null) {
+            if (photoError != null) {
+                Text(
+                    text = photoError ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            } else if (selectedImageUri == null) {
                 Text(
                     "* Required",
                     fontSize = 12.sp,
-                    color = Error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
@@ -139,56 +160,125 @@ fun ContractorProfileScreen(
             // Name field
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { 
+                    name = it
+                    if (name.isNotBlank()) nameError = null
+                },
                 label = { Text("Your Name *") },
                 leadingIcon = { Icon(Icons.Default.Person, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                isError = nameError != null,
+                supportingText = {
+                    if (nameError != null) {
+                        Text(nameError!!)
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
             
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             
             // Phone field
             OutlinedTextField(
                 value = phone,
-                onValueChange = { phone = it },
+                onValueChange = { 
+                    if (it.all { char -> char.isDigit() }) {
+                        phone = it
+                        if (phone.isNotBlank()) phoneError = null
+                    }
+                },
                 label = { Text("Phone Number *") },
                 leadingIcon = { Icon(Icons.Default.Phone, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = phoneError != null,
+                supportingText = {
+                    if (phoneError != null) {
+                        Text(phoneError!!)
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
+            
+            // Generic Error Message
+            if (updateState is UiState.Error) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = (updateState as UiState.Error).message,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
             
             Spacer(modifier = Modifier.weight(1f))
             
             // Continue button
             Button(
                 onClick = {
-                    when {
-                        selectedImageUri == null -> {
-                            Toast.makeText(context, "Please add a profile photo", Toast.LENGTH_SHORT).show()
-                        }
-                        name.isBlank() -> {
-                            Toast.makeText(context, "Please enter your name", Toast.LENGTH_SHORT).show()
-                        }
-                        phone.isBlank() -> {
-                            Toast.makeText(context, "Please enter your phone number", Toast.LENGTH_SHORT).show()
-                        }
-                        else -> {
-                            viewModel.updateProfile(
-                                name = name,
-                                phone = phone,
-                                photoUri = selectedImageUri
-                            )
-                        }
+                    var isValid = true
+                    
+                    if (selectedImageUri == null) {
+                        photoError = "Profile photo is required"
+                        isValid = false
+                    }
+                    
+                    if (name.isBlank()) {
+                        nameError = "Name is required"
+                        isValid = false
+                    }
+                    
+                    if (phone.isBlank()) {
+                        phoneError = "Phone number is required"
+                        isValid = false
+                    } else if (phone.length < 10) {
+                        phoneError = "Enter valid 10-digit number"
+                        isValid = false
+                    }
+                    
+                    if (isValid) {
+                        viewModel.updateProfile(
+                            name = name,
+                            phone = phone,
+                            photoUri = selectedImageUri
+                        )
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DeepPurple),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                ),
                 enabled = updateState !is UiState.Loading
             ) {
                 if (updateState is UiState.Loading) {
@@ -201,6 +291,17 @@ fun ContractorProfileScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Continue", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+            
+            // Skip Button
+            TextButton(
+                onClick = { onProfileComplete() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Skip for now",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

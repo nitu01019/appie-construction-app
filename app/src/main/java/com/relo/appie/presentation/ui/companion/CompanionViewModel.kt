@@ -74,7 +74,17 @@ class CompanionViewModel @Inject constructor(
                     is Resource.Success -> {
                         resource.data?.let { _createState.value = UiState.Success(it) }
                     }
-                    is Resource.Error -> _createState.value = UiState.Error(resource.message ?: "Error")
+                    is Resource.Error -> {
+                        val message = resource.message
+                        val errorMessage = when {
+                            message?.contains("permission", ignoreCase = true) == true -> 
+                                "Permission denied. Please check your connection."
+                            message?.contains("network", ignoreCase = true) == true -> 
+                                "Network error. Please try again."
+                            else -> message ?: "Unable to create profile. Please try again."
+                        }
+                        _createState.value = UiState.Error(errorMessage)
+                    }
                 }
             }
         }

@@ -35,6 +35,11 @@ fun CompanionProfileScreen(
     var contractorCode by remember { mutableStateOf("") }
     var identifier by remember { mutableStateOf("") }
     
+    // Validation State
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var phoneError by remember { mutableStateOf<String?>(null) }
+    var contractorCodeError by remember { mutableStateOf<String?>(null) }
+    
     val createState by viewModel.createState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     
@@ -45,24 +50,25 @@ fun CompanionProfileScreen(
                 onProfileComplete()
             }
             is UiState.Error -> {
-                Toast.makeText(context, (createState as UiState.Error).message, Toast.LENGTH_LONG).show()
+                // Handled in UI
             }
             else -> {}
         }
     }
     
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { 
                     Text(
                         "Complete Your Profile",
-                        color = DeepNavy,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -77,7 +83,7 @@ fun CompanionProfileScreen(
             // Welcome message
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Lavender.copy(alpha = 0.5f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
@@ -88,11 +94,11 @@ fun CompanionProfileScreen(
                     Icon(
                         Icons.Default.Info,
                         contentDescription = null,
-                        tint = DeepPurple
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
                         "Fill in your details to join your contractor's team",
-                        color = DeepNavy,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontSize = 14.sp
                     )
                 }
@@ -103,36 +109,76 @@ fun CompanionProfileScreen(
             // Name field
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { 
+                    name = it
+                    if (name.isNotBlank()) nameError = null
+                },
                 label = { Text("Your Name *") },
                 leadingIcon = { Icon(Icons.Default.Person, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                isError = nameError != null,
+                supportingText = { if (nameError != null) Text(nameError!!) },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
             
             // Phone field
             OutlinedTextField(
                 value = phone,
-                onValueChange = { phone = it },
+                onValueChange = { 
+                    if (it.all { char -> char.isDigit() }) {
+                        phone = it
+                        if (phone.isNotBlank()) phoneError = null
+                    }
+                },
                 label = { Text("Phone Number *") },
                 leadingIcon = { Icon(Icons.Default.Phone, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                shape = RoundedCornerShape(12.dp)
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = phoneError != null,
+                supportingText = { if (phoneError != null) Text(phoneError!!) },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
             
             // Contractor Code field
             OutlinedTextField(
                 value = contractorCode,
-                onValueChange = { contractorCode = it },
+                onValueChange = { 
+                    contractorCode = it
+                    if (contractorCode.isNotBlank()) contractorCodeError = null
+                },
                 label = { Text("Contractor Code *") },
                 leadingIcon = { Icon(Icons.Default.Business, null) },
-                supportingText = { Text("Ask your contractor for this code") },
+                supportingText = { 
+                    if (contractorCodeError != null) Text(contractorCodeError!!, color = MaterialTheme.colorScheme.error)
+                    else Text("Ask your contractor for this code") 
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                isError = contractorCodeError != null,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
             
             // Optional identifier
@@ -143,30 +189,79 @@ fun CompanionProfileScreen(
                 leadingIcon = { Icon(Icons.Default.Badge, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    errorContainerColor = MaterialTheme.colorScheme.surface
+                )
             )
+            
+            // Generic Error
+            if (createState is UiState.Error) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = (createState as UiState.Error).message,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
             
             Spacer(modifier = Modifier.weight(1f))
             
             // Submit button
             Button(
                 onClick = {
-                    if (name.isBlank() || phone.isBlank() || contractorCode.isBlank()) {
-                        Toast.makeText(context, "Please fill required fields", Toast.LENGTH_SHORT).show()
-                        return@Button
+                    var isValid = true
+                    
+                    if (name.isBlank()) {
+                        nameError = "Name is required"
+                        isValid = false
                     }
-                    viewModel.createProfile(
-                        name = name,
-                        phone = phone,
-                        contractorId = contractorCode,
-                        identifier = identifier
-                    )
+                    
+                    if (phone.isBlank()) {
+                        phoneError = "Phone number is required"
+                        isValid = false
+                    } else if (phone.length < 10) {
+                        phoneError = "Enter valid 10-digit number"
+                        isValid = false
+                    }
+                    
+                    if (contractorCode.isBlank()) {
+                        contractorCodeError = "Contractor Code is required"
+                        isValid = false
+                    }
+                    
+                    if (isValid) {
+                        viewModel.createProfile(
+                            name = name,
+                            phone = phone,
+                            contractorId = contractorCode,
+                            identifier = identifier
+                        )
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DeepPurple),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                ),
                 enabled = createState !is UiState.Loading
             ) {
                 if (createState is UiState.Loading) {
@@ -177,7 +272,7 @@ fun CompanionProfileScreen(
                 } else {
                     Icon(Icons.Default.Check, null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Complete Registration", fontSize = 16.sp)
+                    Text("Complete Registration", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
