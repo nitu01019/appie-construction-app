@@ -19,7 +19,7 @@ import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.displayName
-import com.relo.appie.domain.model.emoji
+import com.relo.appie.domain.model.icon
 import com.relo.appie.presentation.theme.Success
 import com.relo.appie.presentation.theme.Error
 import java.text.SimpleDateFormat
@@ -349,9 +349,11 @@ private fun ExpenseCard(expense: Expense) {
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = expense.category.emoji(),
-                        style = MaterialTheme.typography.titleLarge
+                    Icon(
+                        expense.category.icon(),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }

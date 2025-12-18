@@ -15,13 +15,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.relo.appie.domain.model.Expense
@@ -29,7 +25,7 @@ import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.displayName
-import com.relo.appie.domain.model.emoji
+import com.relo.appie.domain.model.icon
 import com.relo.appie.presentation.theme.Success
 import com.relo.appie.presentation.theme.Error
 import com.relo.appie.presentation.theme.Warning
@@ -170,12 +166,22 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "📊 Overall Summary",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Assessment,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "Overall Summary",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
             
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -184,17 +190,17 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
                 SummaryItem(
                     label = "Projects",
                     value = "${projectsData.size}",
-                    icon = "📁"
+                    icon = Icons.Default.Folder
                 )
                 SummaryItem(
                     label = "Total Budget",
                     value = "₹${formatLargeAmount(totalBudget)}",
-                    icon = "💰"
+                    icon = Icons.Default.AccountBalance
                 )
                 SummaryItem(
                     label = "Total Spent",
                     value = "₹${formatLargeAmount(totalExpenses)}",
-                    icon = "💸"
+                    icon = Icons.Default.Payments
                 )
             }
             
@@ -242,9 +248,15 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
 }
 
 @Composable
-private fun SummaryItem(label: String, value: String, icon: String) {
+private fun SummaryItem(label: String, value: String, icon: ImageVector) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = icon, style = MaterialTheme.typography.headlineMedium)
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
@@ -503,7 +515,12 @@ private fun ExpenseCategoryRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(text = category.emoji())
+            Icon(
+                category.icon(),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
             Text(
                 text = category.displayName(),
                 style = MaterialTheme.typography.bodyMedium

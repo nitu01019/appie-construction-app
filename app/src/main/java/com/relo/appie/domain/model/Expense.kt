@@ -1,5 +1,8 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -32,12 +35,12 @@ data class Expense(
  * Expense categories for contractor projects
  */
 enum class ExpenseCategory {
-    CEMENT,           // 🧱 Cement
-    IRON,             // 🔩 Iron/Steel
-    SAND,             // ⛱️ Sand  
-    WORKER_WAGES,     // 👷 Worker Wages
-    TRANSPORT,        // 🚚 Truck/Tractor/Transport
-    MISCELLANEOUS     // 📦 Miscellaneous
+    CEMENT,           // Cement
+    IRON,             // Iron/Steel
+    SAND,             // Sand  
+    WORKER_WAGES,     // Worker Wages
+    TRANSPORT,        // Truck/Tractor/Transport
+    MISCELLANEOUS     // Miscellaneous
 }
 
 enum class PaymentMethod {
@@ -62,15 +65,15 @@ fun ExpenseCategory.displayName(): String {
 }
 
 /**
- * Helper to get icon for expense category
+ * Helper to get Material icon for expense category
  */
-fun ExpenseCategory.emoji(): String {
+fun ExpenseCategory.icon(): ImageVector {
     return when (this) {
-        ExpenseCategory.CEMENT -> "🧱"
-        ExpenseCategory.IRON -> "🔩"
-        ExpenseCategory.SAND -> "⛱️"
-        ExpenseCategory.WORKER_WAGES -> "👷"
-        ExpenseCategory.TRANSPORT -> "🚚"
-        ExpenseCategory.MISCELLANEOUS -> "📦"
+        ExpenseCategory.CEMENT -> Icons.Default.Warehouse
+        ExpenseCategory.IRON -> Icons.Default.Construction
+        ExpenseCategory.SAND -> Icons.Default.Terrain
+        ExpenseCategory.WORKER_WAGES -> Icons.Default.Person
+        ExpenseCategory.TRANSPORT -> Icons.Default.LocalShipping
+        ExpenseCategory.MISCELLANEOUS -> Icons.Default.MoreHoriz
     }
 }

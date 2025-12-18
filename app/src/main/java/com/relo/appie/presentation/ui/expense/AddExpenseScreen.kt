@@ -1,6 +1,5 @@
 package com.relo.appie.presentation.ui.expense
 
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +16,7 @@ import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.PaymentMethod
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.displayName
-import com.relo.appie.domain.model.emoji
+import com.relo.appie.domain.model.icon
 
 /**
  * AddExpenseScreen - Record new expense for a project
@@ -105,10 +104,13 @@ fun AddExpenseScreen(
                 onExpandedChange = { showCategoryMenu = it }
             ) {
                 OutlinedTextField(
-                    value = "${category.emoji()} ${category.displayName()}",
+                    value = category.displayName(),
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Expense Type *") },
+                    leadingIcon = {
+                        Icon(category.icon(), contentDescription = null)
+                    },
                     trailingIcon = {
                         Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                     },
@@ -125,9 +127,15 @@ fun AddExpenseScreen(
                     ExpenseCategory.values().forEach { cat ->
                         DropdownMenuItem(
                             text = { 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(cat.emoji())
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        cat.icon(), 
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                     Text(cat.displayName())
                                 }
                             },
