@@ -100,11 +100,6 @@ class CompanionViewModel @Inject constructor(
         contractorId: String,
         identifier: String
     ) {
-        // Prevent writes in test mode
-        if (_isTestMode.value) {
-            _createState.value = UiState.Error("Cannot create profile in Test Mode")
-            return
-        }
         
         viewModelScope.launch {
             val uid = userId ?: run {
