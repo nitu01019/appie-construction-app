@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.WorkRequest
-import com.relo.appie.util.UiState
+import com.relo.appie.domain.model.UiState
 import java.text.SimpleDateFormat
 import java.util.*
 

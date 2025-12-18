@@ -3,7 +3,7 @@ package com.relo.appie.features.contractor_location
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.relo.appie.domain.model.Location
-import com.relo.appie.util.UiState
+import com.relo.appie.domain.model.UiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

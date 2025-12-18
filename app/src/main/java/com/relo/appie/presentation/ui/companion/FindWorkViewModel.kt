@@ -15,7 +15,7 @@ import com.relo.appie.domain.model.WorkRequest
 import com.relo.appie.domain.repository.UserRepository
 import com.relo.appie.domain.repository.WorkRequestRepository
 import com.relo.appie.util.Resource
-import com.relo.appie.util.UiState
+import com.relo.appie.domain.model.UiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

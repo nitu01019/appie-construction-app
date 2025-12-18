@@ -89,9 +89,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideUserRepository(
-        userPreferences: UserPreferences
+        userPreferences: UserPreferences,
+        firestore: com.google.firebase.firestore.FirebaseFirestore
     ): UserRepository {
-        return UserRepositoryImpl(userPreferences)
+        return UserRepositoryImpl(userPreferences, firestore)
     }
 
     @Provides

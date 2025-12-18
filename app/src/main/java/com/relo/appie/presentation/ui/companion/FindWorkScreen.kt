@@ -22,7 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.Location
 import com.relo.appie.domain.model.UserProfile
-import com.relo.appie.util.UiState
+import com.relo.appie.domain.model.UiState
 
 /**
  * Find Work Screen - Companions search for nearby contractors
