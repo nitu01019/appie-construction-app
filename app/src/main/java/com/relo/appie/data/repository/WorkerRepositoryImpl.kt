@@ -1,6 +1,7 @@
 package com.relo.appie.data.repository
 
 import android.net.Uri
+import com.relo.appie.data.cache.CacheManager
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.domain.repository.WorkerRepository
 import com.relo.appie.util.Resource
@@ -13,7 +14,8 @@ import javax.inject.Inject
 
 class WorkerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val storage: FirebaseStorage
+    private val storage: FirebaseStorage,
+    private val cacheManager: CacheManager
 ) : WorkerRepository {
 
     private val workersCollection = "workers"
@@ -23,6 +25,15 @@ class WorkerRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
+            // Check cache first
+            val cacheKey = "${CacheManager.KEY_WORKERS}_$contractorId"
+            val cached = cacheManager.get<List<Worker>>(cacheKey)
+            
+            if (cached != null) {
+                emit(Resource.Success(cached))
+                return@flow
+            }
+            
             val snapshot = firestore.collection(workersCollection)
                 .whereEqualTo("userId", contractorId)
                 .get()
@@ -31,6 +42,9 @@ class WorkerRepositoryImpl @Inject constructor(
             val workers = snapshot.documents.mapNotNull { 
                 it.toObject(Worker::class.java) 
             }
+            
+            // Store in cache
+            cacheManager.put(cacheKey, workers)
             
             emit(Resource.Success(workers))
         } catch (e: Exception) {
@@ -76,6 +90,10 @@ class WorkerRepositoryImpl @Inject constructor(
             )
             
             docRef.set(workerWithId).await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_WORKERS)
+            
             emit(Resource.Success(workerWithId))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to add worker"))
@@ -99,6 +117,9 @@ class WorkerRepositoryImpl @Inject constructor(
                 .set(updatedWorker)
                 .await()
             
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_WORKERS)
+            
             emit(Resource.Success(updatedWorker))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to update worker"))
@@ -113,6 +134,9 @@ class WorkerRepositoryImpl @Inject constructor(
                 .document(workerId)
                 .delete()
                 .await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_WORKERS)
             
             emit(Resource.Success(true))
         } catch (e: Exception) {
@@ -136,6 +160,9 @@ class WorkerRepositoryImpl @Inject constructor(
                 .document(workerId)
                 .update("totalExpenses", newTotal)
                 .await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_WORKERS)
             
             emit(Resource.Success(true))
         } catch (e: Exception) {

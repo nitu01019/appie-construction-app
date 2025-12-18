@@ -1,6 +1,7 @@
 package com.relo.appie.data.repository
 
 import android.net.Uri
+import com.relo.appie.data.cache.CacheManager
 import com.relo.appie.domain.model.Expense
 import com.relo.appie.domain.repository.ExpenseRepository
 import com.relo.appie.util.Resource
@@ -13,7 +14,8 @@ import javax.inject.Inject
 
 class ExpenseRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val storage: FirebaseStorage
+    private val storage: FirebaseStorage,
+    private val cacheManager: CacheManager
 ) : ExpenseRepository {
 
     private val expensesCollection = "expenses"
@@ -23,6 +25,15 @@ class ExpenseRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
+            // Check cache first
+            val cacheKey = "${CacheManager.KEY_EXPENSES}_$contractorId"
+            val cached = cacheManager.get<List<Expense>>(cacheKey)
+            
+            if (cached != null) {
+                emit(Resource.Success(cached))
+                return@flow
+            }
+            
             val snapshot = firestore.collection(expensesCollection)
                 .whereEqualTo("userId", contractorId)
                 .get()
@@ -31,6 +42,9 @@ class ExpenseRepositoryImpl @Inject constructor(
             val expenses = snapshot.documents.mapNotNull { 
                 it.toObject(Expense::class.java) 
             }
+            
+            // Store in cache
+            cacheManager.put(cacheKey, expenses)
             
             emit(Resource.Success(expenses))
         } catch (e: Exception) {
@@ -42,6 +56,15 @@ class ExpenseRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
+            // Check cache first
+            val cacheKey = "${CacheManager.KEY_PROJECT_EXPENSES_PREFIX}$projectId"
+            val cached = cacheManager.get<List<Expense>>(cacheKey)
+            
+            if (cached != null) {
+                emit(Resource.Success(cached))
+                return@flow
+            }
+            
             val snapshot = firestore.collection(expensesCollection)
                 .whereEqualTo("projectId", projectId)
                 .get()
@@ -50,6 +73,9 @@ class ExpenseRepositoryImpl @Inject constructor(
             val expenses = snapshot.documents.mapNotNull { 
                 it.toObject(Expense::class.java) 
             }
+            
+            // Store in cache
+            cacheManager.put(cacheKey, expenses)
             
             emit(Resource.Success(expenses))
         } catch (e: Exception) {
@@ -115,6 +141,11 @@ class ExpenseRepositoryImpl @Inject constructor(
             )
             
             docRef.set(expenseWithId).await()
+            
+            // Invalidate all expense caches
+            cacheManager.invalidatePrefix(CacheManager.KEY_EXPENSES)
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECT_EXPENSES_PREFIX)
+            
             emit(Resource.Success(expenseWithId))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to add expense"))
@@ -138,6 +169,10 @@ class ExpenseRepositoryImpl @Inject constructor(
                 .set(updatedExpense)
                 .await()
             
+            // Invalidate caches
+            cacheManager.invalidatePrefix(CacheManager.KEY_EXPENSES)
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECT_EXPENSES_PREFIX)
+            
             emit(Resource.Success(updatedExpense))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to update expense"))
@@ -152,6 +187,10 @@ class ExpenseRepositoryImpl @Inject constructor(
                 .document(expenseId)
                 .delete()
                 .await()
+            
+            // Invalidate caches
+            cacheManager.invalidatePrefix(CacheManager.KEY_EXPENSES)
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECT_EXPENSES_PREFIX)
             
             emit(Resource.Success(true))
         } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package com.relo.appie.data.repository
 
+import com.relo.appie.data.cache.CacheManager
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.repository.ProjectRepository
@@ -11,7 +12,8 @@ import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 
 class ProjectRepositoryImpl @Inject constructor(
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val cacheManager: CacheManager
 ) : ProjectRepository {
 
     private val projectsCollection = "projects"
@@ -20,6 +22,16 @@ class ProjectRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
+            // Check cache first
+            val cacheKey = "${CacheManager.KEY_PROJECTS}_$contractorId"
+            val cached = cacheManager.get<List<Project>>(cacheKey)
+            
+            if (cached != null) {
+                emit(Resource.Success(cached))
+                return@flow
+            }
+            
+            // Fetch from Firebase
             val snapshot = firestore.collection(projectsCollection)
                 .whereEqualTo("userId", contractorId)
                 .get()
@@ -28,6 +40,9 @@ class ProjectRepositoryImpl @Inject constructor(
             val projects = snapshot.documents.mapNotNull { 
                 it.toObject(Project::class.java) 
             }
+            
+            // Store in cache
+            cacheManager.put(cacheKey, projects)
             
             emit(Resource.Success(projects))
         } catch (e: Exception) {
@@ -83,6 +98,10 @@ class ProjectRepositoryImpl @Inject constructor(
             val projectWithId = project.copy(projectId = docRef.id)
             
             docRef.set(projectWithId).await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECTS)
+            
             emit(Resource.Success(projectWithId))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to add project"))
@@ -97,6 +116,9 @@ class ProjectRepositoryImpl @Inject constructor(
                 .document(project.projectId)
                 .set(project)
                 .await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECTS)
             
             emit(Resource.Success(project))
         } catch (e: Exception) {
@@ -113,6 +135,9 @@ class ProjectRepositoryImpl @Inject constructor(
                 .delete()
                 .await()
             
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECTS)
+            
             emit(Resource.Success(true))
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Failed to delete project"))
@@ -127,6 +152,9 @@ class ProjectRepositoryImpl @Inject constructor(
                 .document(projectId)
                 .update("status", status.name)
                 .await()
+            
+            // Invalidate cache
+            cacheManager.invalidatePrefix(CacheManager.KEY_PROJECTS)
             
             emit(Resource.Success(true))
         } catch (e: Exception) {
