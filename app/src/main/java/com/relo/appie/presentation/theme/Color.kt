@@ -3,76 +3,77 @@ package com.relo.appie.presentation.theme
 import androidx.compose.ui.graphics.Color
 
 // ================================================================
-// Custom Color Palette - Elegant Purple/Lavender Theme
+// Custom Color Palette - Premium Dark Purple Theme (PhonePe Style)
 // ================================================================
 
-// Primary Palette
-val Parchment = Color(0xFFefe9e7)       // Light cream - backgrounds
-val Lavender = Color(0xFFdae0f2)        // Light blue/lavender - cards
-val PetalFrost = Color(0xFFf9cff2)      // Light pink - accents
-val DeepPurple = Color(0xFF52154e)      // Dark purple - primary actions
-val DeepNavy = Color(0xFF111344)        // Very dark blue - text/headers
+// ================================================================
+// Theme Colors - Standardized Palette
+// ================================================================
 
-// Primary - Deep Purple
-val Primary = DeepPurple
-val PrimaryDark = Color(0xFF3a0f38)
-val PrimaryLight = Color(0xFF6b2066)
+// Brand Colors - Premium Dark Theme
+val BrandPrimary = Color(0xFF1A1A2E)      // Deep Dark Navy
+val BrandSecondary = Color(0xFF16213E)    // Darker Navy
+val BrandAccent = Color(0xFF7C3AED)       // Vibrant Purple (like PhonePe)
 
-// Secondary - Deep Navy
-val Secondary = DeepNavy
-val SecondaryLight = Color(0xFF2a2c5a)
+// Premium Accent Colors
+val AccentPurple = Color(0xFF7C3AED)      // Primary Purple
+val AccentPurpleLight = Color(0xFF9F7AEA) // Lighter Purple
+val AccentPurpleDark = Color(0xFF5B21B6)  // Darker Purple
+val AccentGold = Color(0xFFFFD700)        // Gold accent
+val AccentMaroon = Color(0xFF5D1A4A)      // Dark Maroon (header gradient)
 
-// Accent Colors (using palette variations)
-val Success = Color(0xFF4CAF50)
-val Warning = Color(0xFFFF9800)
-val Error = Color(0xFFF44336)
-val Info = Color(0xFF2196F3)
+// Card & Surface Colors (Dark Theme)
+val CardDark = Color(0xFF252836)          // Card background
+val CardDarkElevated = Color(0xFF2D3142)  // Elevated card
+val SurfaceDarkPurple = Color(0xFF1E1B2E) // Purple-tinted surface
 
-// Neutral Colors
-val White = Color(0xFFFFFFFF)
-val LightGray = Parchment
-val MediumGray = Color(0xFFE0E0E0)
-val DarkGray = Color(0xFF757575)
-val Black = Color(0xFF212121)
+// Extended Palette from original design (Updated)
+val Parchment = Color(0xFF2A2D3E)         // Dark version
+val DeepPurple = AccentPurple
+val DeepNavy = BrandPrimary
+val Lavender = Color(0xFF3D3B54)          // Muted purple card
+val PetalFrost = Color(0xFF4A3F6B)        // Purple-tinted surface
 
-// Category Colors - based on palette
-val Category1 = Lavender
-val Category2 = PetalFrost
-val Category3 = DeepPurple.copy(alpha = 0.7f)
-val Category4 = DeepNavy.copy(alpha = 0.8f)
-val Category5 = Color(0xFF8E7CC3)  // Medium purple
-val Category6 = Color(0xFFB39DDB)  // Light purple
+// ================================================================
+// Light Theme Colors (Preserved for compatibility)
+// ================================================================
+val PrimaryLight = BrandPrimary
+val SecondaryLight = BrandSecondary
+val BackgroundLight = Color(0xFFFFFFFF)
+val SurfaceLight = Color(0xFFF5F5F5)
+val TextPrimaryLight = Color(0xFF000000)
+val TextSecondaryLight = Color(0xFF555555)
+val ErrorLight = Color(0xFFB00020)
 
-// Legacy category colors for charts
-val Category7 = Color(0xFFAB47BC)
-val Category8 = Color(0xFF26C6DA)
-val Category9 = Color(0xFF8D6E63)
+// ================================================================
+// Dark Theme Colors - PRIMARY DASHBOARD THEME
+// ================================================================
+val PrimaryDark = BrandPrimary
+val SecondaryDark = Color(0xFF0F0F1A)     // Almost black
+val BackgroundDark = Color(0xFF0D0D15)   // Deep dark background
+val SurfaceDark = Color(0xFF1A1A2E)       // Card surface
+val TextPrimaryDark = Color(0xFFFFFFFF)
+val TextSecondaryDark = Color(0xFFB0B0C0)
+val ErrorDark = Color(0xFFCF6679)
 
-// Light Theme - White/Parchment background
-val Background = Color(0xFFFFFFFF)          // Pure white
-val Surface = Color(0xFFFFFFFF)             // White cards
-val SurfaceVariant = Parchment              // Cream for subtle surfaces
-val OnPrimary = Color(0xFFFFFFFF)
-val OnSecondary = Color(0xFFFFFFFF)
-val OnBackground = DeepNavy
-val OnSurface = DeepNavy
-val OnError = Color(0xFFFFFFFF)
+// Legacy Colors preserved for compatibility
+val Primary = BrandPrimary
+val Secondary = BrandSecondary
+val Background = BackgroundDark           // Now defaults to dark
+val Surface = SurfaceDark
+val Error = Color(0xFFEF4444)             // Bright red
+val Success = Color(0xFF22C55E)           // Green
+val Warning = Color(0xFFF59E0B)           // Amber
+val Info = Color(0xFF3B82F6)              // Blue
 
-// Card colors
-val CardBackground = Color(0xFFFFFFFF)
-val CardBackgroundSecondary = Lavender.copy(alpha = 0.3f)
-val CardBackgroundAccent = PetalFrost.copy(alpha = 0.3f)
+// Category Colors - Purple tinted
+val Category1 = AccentPurple
+val Category2 = AccentPurpleLight
+val Category3 = AccentPurpleDark
+val Category4 = Color(0xFF6366F1)         // Indigo
+val Category5 = Color(0xFF8B5CF6)         // Violet
+val Category6 = Color(0xFFA78BFA)         // Light Violet
+val Category7 = Color(0xFFEC4899)         // Pink
+val Category8 = Color(0xFF14B8A6)         // Teal
+val Category9 = Color(0xFFF97316)         // Orange
 
-// Dark Theme
-val BackgroundDark = DeepNavy
-val SurfaceDark = Color(0xFF1E1E2E)
-val OnPrimaryDark = Color(0xFFFFFFFF)
-val OnSecondaryDark = Color(0xFFFFFFFF)
-val OnBackgroundDark = Parchment
-val OnSurfaceDark = Parchment
-val OnErrorDark = Color(0xFF000000)
-
-// Gradient Colors for backgrounds
-val GradientStart = DeepNavy
-val GradientMid = DeepPurple
-val GradientEnd = Color(0xFF2a1a4d)  // Dark purple-navy blend

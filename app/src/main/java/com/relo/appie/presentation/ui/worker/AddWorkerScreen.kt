@@ -79,7 +79,7 @@ fun AddWorkerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Worker") },
+                title = { Text("Add Companion") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -134,7 +134,7 @@ fun AddWorkerScreen(
                     if (photoUri != null) {
                         AsyncImage(
                             model = photoUri,
-                            contentDescription = "Worker photo",
+                            contentDescription = "Companion photo",
                             modifier = Modifier
                                 .size(120.dp)
                                 .clip(CircleShape),
@@ -417,7 +417,7 @@ fun AddWorkerScreen(
                 } else {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add Worker", style = MaterialTheme.typography.titleMedium)
+                    Text("Add Companion", style = MaterialTheme.typography.titleMedium)
                 }
             }
             

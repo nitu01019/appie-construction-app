@@ -76,7 +76,7 @@ fun ProjectReportsScreen(
                         .padding(paddingValues),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    com.relo.appie.presentation.components.LoadingAnimation(message = "Fetching...")
                 }
             }
             is UiState.Error -> {

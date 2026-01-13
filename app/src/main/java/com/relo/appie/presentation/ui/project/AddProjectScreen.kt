@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.relo.appie.domain.model.UiState
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /**
  * AddProjectScreen - Simplified Create Project
@@ -21,18 +22,27 @@ import com.relo.appie.domain.model.UiState
 @Composable
 fun AddProjectScreen(
     onNavigateBack: () -> Unit,
-    onProjectCreated: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onProjectCreated: (String) -> Unit,
     viewModel: ProjectViewModel = hiltViewModel()
 ) {
     val saveState by viewModel.saveProjectState.collectAsStateWithLifecycle()
     
-    var projectName by remember { mutableStateOf("") }
-    var estimatedCost by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
+    var projectName by rememberSaveable { mutableStateOf("") }
+    var estimatedCost by rememberSaveable { mutableStateOf("") }
+    var location by rememberSaveable { mutableStateOf("") }
+    var clientName by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+
+    val snackbarHostState = remember { SnackbarHostState() }
     
-    // Handle save success
+    // Handle save success - show success message then navigate
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
+            snackbarHostState.showSnackbar(
+                message = "Project created successfully ✅",
+                duration = SnackbarDuration.Short
+            )
+            kotlinx.coroutines.delay(500)
             onNavigateBack()
         }
     }
@@ -49,7 +59,8 @@ fun AddProjectScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -91,20 +102,22 @@ fun AddProjectScreen(
             }
             
             // Project Name *
-            OutlinedTextField(
-                value = projectName,
-                onValueChange = { projectName = it },
-                label = { Text("Project Name *") },
-                placeholder = { Text("e.g., House Construction - Client Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !isLoading,
-                leadingIcon = {
-                    Icon(Icons.Default.Build, contentDescription = null)
-                }
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = projectName,
+                    onValueChange = { projectName = it },
+                    label = { Text("Project Name *") },
+                    placeholder = { Text("e.g., House Construction - Client Name") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = !isLoading,
+                    leadingIcon = {
+                        Icon(Icons.Default.Build, contentDescription = null)
+                    }
+                )
+            }
             
-            // Estimated Total Cost *
+            // Budget *
             OutlinedTextField(
                 value = estimatedCost,
                 onValueChange = { 
@@ -113,8 +126,8 @@ fun AddProjectScreen(
                         estimatedCost = it 
                     }
                 },
-                label = { Text("Estimated Total Cost *") },
-                placeholder = { Text("e.g., 500000") },
+                label = { Text("Budget *") },
+                placeholder = { Text("e.g., 10 crore 50 lakh or 10000000") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 enabled = !isLoading,
@@ -122,7 +135,35 @@ fun AddProjectScreen(
                     Text("₹", style = MaterialTheme.typography.titleMedium)
                 },
                 supportingText = {
-                    Text("Total budget for the project")
+                    Text("You can also speak amounts in crore/lakh")
+                }
+            )
+            
+            // Location (Optional)
+            OutlinedTextField(
+                value = location,
+                onValueChange = { location = it },
+                label = { Text("Location (Optional)") },
+                placeholder = { Text("e.g., Mumbai, Delhi") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !isLoading,
+                leadingIcon = {
+                    Icon(Icons.Default.LocationOn, contentDescription = null)
+                }
+            )
+            
+            // Client Name (Optional)
+            OutlinedTextField(
+                value = clientName,
+                onValueChange = { clientName = it },
+                label = { Text("Client Name (Optional)") },
+                placeholder = { Text("e.g., Sharma, Patel") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !isLoading,
+                leadingIcon = {
+                    Icon(Icons.Default.Person, contentDescription = null)
                 }
             )
             
@@ -155,8 +196,8 @@ fun AddProjectScreen(
                     
                     viewModel.createProject(
                         projectName = projectName,
-                        location = "",
-                        clientName = "",
+                        location = location,
+                        clientName = clientName,
                         clientContact = "",
                         projectType = com.relo.appie.domain.model.ProjectType.RESIDENTIAL,
                         estimatedBudget = budgetValue,

@@ -55,14 +55,14 @@ class DataModelTest {
         val expense = Expense(
             expenseId = "exp_101",
             userId = "user_456",
-            category = ExpenseCategory.MATERIALS,
+            category = ExpenseCategory.CEMENT,
             amount = 5000.0,
             vendorName = "ABC Suppliers",
             paymentMethod = PaymentMethod.CASH
         )
         
         assertEquals("Expense ID should match", "exp_101", expense.expenseId)
-        assertEquals("Category should be MATERIALS", ExpenseCategory.MATERIALS, expense.category)
+        assertEquals("Category should be CEMENT", ExpenseCategory.CEMENT, expense.category)
         assertEquals("Amount should match", 5000.0, expense.amount, 0.01)
         assertEquals("Vendor name should match", "ABC Suppliers", expense.vendorName)
         assertEquals("Payment method should be CASH", PaymentMethod.CASH, expense.paymentMethod)

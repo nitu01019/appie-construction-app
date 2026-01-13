@@ -37,7 +37,10 @@ fun StandardScreenScaffold(
                         }
                     }
                 },
-                actions = actions
+                actions = {
+                    ThemeToggle()
+                    actions()
+                }
             )
         },
         floatingActionButton = floatingActionButton
@@ -95,7 +98,7 @@ fun SubmitButton(
 }
 
 /**
- * Loading indicator centered on screen
+ * Loading indicator centered on screen - Uses Lottie animation
  */
 @Composable
 fun LoadingScreen(paddingValues: PaddingValues = PaddingValues(0.dp)) {
@@ -105,7 +108,7 @@ fun LoadingScreen(paddingValues: PaddingValues = PaddingValues(0.dp)) {
             .padding(paddingValues),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator()
+        FullScreenLoading()
     }
 }
 

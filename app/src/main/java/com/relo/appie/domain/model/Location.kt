@@ -9,6 +9,7 @@ data class Location(
     val longitude: Double = 0.0,
     val city: String = "",
     val area: String = "",
+    val valid: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     /**
@@ -32,5 +33,5 @@ data class Location(
         return earthRadius * c
     }
     
-    fun isValid(): Boolean = latitude != 0.0 && longitude != 0.0
+    fun hasValidCoordinates(): Boolean = latitude != 0.0 && longitude != 0.0
 }

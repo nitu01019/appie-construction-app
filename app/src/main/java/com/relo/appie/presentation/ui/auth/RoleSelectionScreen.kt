@@ -1,107 +1,159 @@
 package com.relo.appie.presentation.ui.auth
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.BusinessCenter
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.relo.appie.domain.model.UserType
-import com.relo.appie.presentation.theme.*
+
+// Premium Colors
+private val BgDark = Color(0xFF0F111A)
+private val CardBg = Color(0xFF22283A)
+private val ContractorColor = Color(0xFF00C6FF)
+private val CompanionColor = Color(0xFFF7971E)
+private val FindWorkColor = Color(0xFF8E2DE2)
+private val HirerColor = Color(0xFF4CAF50)
+private val DashboardColor = Color(0xFFE91E63) // Pink for Dashboard
 
 /**
- * Role Selection Screen - First screen at app launch
- * User chooses from THREE explicit options:
- * 1. Contractor - Manage projects, workers, expenses
- * 2. Companion - Already assigned to a contractor
- * 3. Find Work - Unassigned companion looking for contractors
+ * Premium Role Selection Screen - Simplified & Stable
  */
 @Composable
 fun RoleSelectionScreen(
     onContractorSelected: () -> Unit,
     onCompanionSelected: () -> Unit,
-    onFindWorkSelected: () -> Unit
+    onFindWorkSelected: () -> Unit,
+    onHirerSelected: () -> Unit,
+    onDashboardSelected: () -> Unit = {}
 ) {
+    var animationTriggered by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(
+        targetValue = if (animationTriggered) 1f else 0f,
+        animationSpec = tween(400),
+        label = ""
+    )
+    
+    LaunchedEffect(Unit) {
+        animationTriggered = true
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.White, Lavender.copy(alpha = 0.3f))
-                )
-            )
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
+            .background(BgDark)
+            .statusBarsPadding()
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .graphicsLayer { this.alpha = alpha }
         ) {
-            // App Logo & Name
+            Spacer(modifier = Modifier.height(48.dp))
+            
+            // Header
+            Text(
+                text = "Welcome to Appiey",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Select your role to continue.",
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.6f)
+            )
+            
+            Spacer(modifier = Modifier.height(40.dp))
+            
+            // Cards
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Text(
-                    "Appiey",
-                    fontSize = 48.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepPurple
+                RoleCard(
+                    title = "Manager",
+                    subtitle = "Manage projects & workforce",
+                    icon = Icons.Default.Business,
+                    accentColor = ContractorColor,
+                    onClick = onContractorSelected
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "App for every handler",
-                    fontSize = 16.sp,
-                    color = DeepNavy.copy(alpha = 0.7f)
+                
+                RoleCard(
+                    title = "Companion",
+                    subtitle = "Track attendance & earnings",
+                    icon = Icons.Default.Person,
+                    accentColor = CompanionColor,
+                    onClick = onCompanionSelected
+                )
+                
+                RoleCard(
+                    title = "Find Work",
+                    subtitle = "Discover opportunities nearby",
+                    icon = Icons.Default.Search,
+                    accentColor = FindWorkColor,
+                    onClick = onFindWorkSelected
+                )
+                
+                RoleCard(
+                    title = "Hire People",
+                    subtitle = "Post jobs & find workers",
+                    icon = Icons.Default.BusinessCenter,
+                    accentColor = HirerColor,
+                    onClick = onHirerSelected
+                )
+                
+                RoleCard(
+                    title = "My Dashboard",
+                    subtitle = "Manage bookings & earnings",
+                    icon = Icons.Default.Dashboard,
+                    accentColor = DashboardColor,
+                    onClick = onDashboardSelected
                 )
             }
             
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.weight(1f))
             
-            Text(
-                "I am a...",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Medium,
-                color = DeepNavy
-            )
-            
-            // 1. Contractor Card
-            RoleCard(
-                title = "Contractor",
-                description = "Manage projects, workers, expenses and track everything",
-                icon = Icons.Default.Business,
-                backgroundColor = DeepPurple,
-                onClick = onContractorSelected
-            )
-            
-            // 2. Companion Card (Already Assigned)
-            RoleCard(
-                title = "Companion",
-                description = "Already assigned to a contractor's team",
-                icon = Icons.Default.Person,
-                backgroundColor = DeepNavy,
-                onClick = onCompanionSelected
-            )
-            
-            // 3. Find Work Card (NEW - Unassigned Companion)
-            RoleCard(
-                title = "Find Work",
-                description = "Looking for contractors nearby to join their team",
-                icon = Icons.Default.Search,
-                backgroundColor = Color(0xFF4CAF50), // Green color for action
-                onClick = onFindWorkSelected
-            )
+            // Footer
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.3f),
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Secure & Reliable Platform",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.3f)
+                )
+            }
         }
     }
 }
@@ -110,48 +162,66 @@ fun RoleSelectionScreen(
 @Composable
 private fun RoleCard(
     title: String,
-    description: String,
+    subtitle: String,
     icon: ImageVector,
-    backgroundColor: Color,
+    accentColor: Color,
     onClick: () -> Unit
 ) {
     Card(
         onClick = onClick,
         modifier = Modifier
-            .fillMaxWidth()
-            .height(110.dp),
+            .fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = backgroundColor),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = Color.White
-            )
-            Column {
+            // Icon with accent background
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(accentColor, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            
+            Spacer(modifier = Modifier.width(16.dp))
+            
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 22.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = description,
-                    fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.85f),
-                    lineHeight = 16.sp
+                    text = subtitle,
+                    fontSize = 14.sp,
+                    color = Color.White.copy(alpha = 0.6f),
+                    maxLines = 2,
+                    lineHeight = 18.sp
                 )
             }
+            
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.3f),
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }

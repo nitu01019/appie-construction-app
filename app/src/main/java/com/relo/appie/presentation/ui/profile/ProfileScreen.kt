@@ -26,6 +26,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.AppButton
+import com.relo.appie.presentation.components.ButtonVariant
+import com.relo.appie.presentation.components.FullScreenLoading
+import com.relo.appie.presentation.components.InlineLoading
+import com.relo.appie.presentation.components.StandardScreenScaffold
 import com.relo.appie.presentation.theme.*
 
 /**
@@ -35,12 +40,15 @@ import com.relo.appie.presentation.theme.*
 @Composable
 fun ProfileScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToAccountDeletion: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
     
     var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var isEditing by remember { mutableStateOf(false) }
@@ -58,6 +66,7 @@ fun ProfileScreen(
         if (profileState is UiState.Success) {
             val profile = (profileState as UiState.Success).data
             name = profile.name
+            email = profile.email
             phone = profile.phone
         }
     }
@@ -76,35 +85,21 @@ fun ProfileScreen(
         }
     }
     
-    Scaffold(
-        containerColor = Color.White,
-        topBar = {
-            TopAppBar(
-                title = { Text("Profile", color = DeepNavy, fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = DeepPurple)
-                    }
-                },
-                actions = {
-                    if (!isEditing) {
-                        IconButton(onClick = { isEditing = true }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = DeepPurple)
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
+    StandardScreenScaffold(
+        title = "Profile",
+        onNavigateBack = onNavigateBack,
+        actions = {
+            if (!isEditing) {
+                IconButton(onClick = { isEditing = true }) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     ) { paddingValues ->
         when (profileState) {
             is UiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = DeepPurple)
-                }
+                // Skeleton pre-rendering - shows instantly
+                com.relo.appie.presentation.components.ProfileSkeleton()
             }
             is UiState.Success -> {
                 val profile = (profileState as UiState.Success).data
@@ -121,11 +116,12 @@ fun ProfileScreen(
                         modifier = Modifier
                             .size(120.dp)
                             .clip(CircleShape)
-                            .background(Lavender)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
                             .clickable(enabled = isEditing) { imagePicker.launch("image/*") },
                         contentAlignment = Alignment.Center
                     ) {
                         when {
+                            // 1. Currently selected (editing mode)
                             selectedImageUri != null -> {
                                 AsyncImage(
                                     model = selectedImageUri,
@@ -134,6 +130,16 @@ fun ProfileScreen(
                                     contentScale = ContentScale.Crop
                                 )
                             }
+                            // 2. Background upload in progress (saved but not finished uploading)
+                            pendingPhotoUri != null -> {
+                                AsyncImage(
+                                    model = pendingPhotoUri,
+                                    contentDescription = "Uploading Photo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            // 3. Already uploaded photo URL from Firebase
                             profile.profilePhoto.isNotBlank() -> {
                                 AsyncImage(
                                     model = profile.profilePhoto,
@@ -142,12 +148,13 @@ fun ProfileScreen(
                                     contentScale = ContentScale.Crop
                                 )
                             }
+                            // 4. No photo - show placeholder
                             else -> {
                                 Icon(
                                     Icons.Default.Person,
                                     contentDescription = null,
                                     modifier = Modifier.size(60.dp),
-                                    tint = DeepPurple
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -173,14 +180,14 @@ fun ProfileScreen(
                     
                     // Role Badge
                     Surface(
-                        color = PetalFrost.copy(alpha = 0.5f),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = profile.role.name,
+                            text = profile.roleType.name,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             fontWeight = FontWeight.Bold,
-                            color = DeepPurple
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     
@@ -199,25 +206,29 @@ fun ProfileScreen(
                         
                         Spacer(modifier = Modifier.height(16.dp))
                         
+                        // Email - editable if originally empty (phone number login)
+                        val isEmailEditable = profile.email.isBlank()
                         OutlinedTextField(
-                            value = phone,
-                            onValueChange = { phone = it },
-                            label = { Text("Phone") },
-                            leadingIcon = { Icon(Icons.Default.Phone, null) },
+                            value = email,
+                            onValueChange = { if (isEmailEditable) email = it },
+                            label = { Text(if (isEmailEditable) "Email (required)" else "Email") },
+                            leadingIcon = { Icon(Icons.Default.Email, null) },
                             modifier = Modifier.fillMaxWidth(),
+                            enabled = isEmailEditable,
                             shape = RoundedCornerShape(12.dp)
                         )
                         
                         Spacer(modifier = Modifier.height(16.dp))
                         
-                        // Email (read-only)
+                        // Phone - editable if originally empty (email login)
+                        val isPhoneEditable = profile.phone.isBlank()
                         OutlinedTextField(
-                            value = profile.email,
-                            onValueChange = {},
-                            label = { Text("Email") },
-                            leadingIcon = { Icon(Icons.Default.Email, null) },
+                            value = phone,
+                            onValueChange = { if (isPhoneEditable) phone = it },
+                            label = { Text(if (isPhoneEditable) "Phone (required)" else "Phone") },
+                            leadingIcon = { Icon(Icons.Default.Phone, null) },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = false,
+                            enabled = isPhoneEditable,
                             shape = RoundedCornerShape(12.dp)
                         )
                         
@@ -227,42 +238,57 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            OutlinedButton(
+                            AppButton(
+                                text = "Cancel",
                                 onClick = { 
                                     isEditing = false
                                     name = profile.name
+                                    email = profile.email
                                     phone = profile.phone
                                     selectedImageUri = null
                                 },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("Cancel")
-                            }
+                                variant = ButtonVariant.Outline
+                            )
                             
-                            Button(
+                            AppButton(
+                                text = "Save",
                                 onClick = {
                                     viewModel.updateProfile(
                                         name = name,
+                                        email = email,
                                         phone = phone,
                                         photoUri = selectedImageUri
                                     )
                                 },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = DeepPurple),
-                                enabled = updateState !is UiState.Loading
-                            ) {
-                                if (updateState is UiState.Loading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Text("Save")
-                                }
-                            }
+                                variant = ButtonVariant.Primary,
+                                isLoading = updateState is UiState.Loading
+                            )
                         }
+                        
+                        Spacer(modifier = Modifier.height(24.dp))
+                        
+                        // Delete Account Button - Navigate to full deletion flow (Play Store compliant)
+                        Button(
+                            onClick = onNavigateToAccountDeletion,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Icon(Icons.Default.DeleteForever, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Delete Account")
+                        }
+                        
+                        Spacer(modifier = Modifier.height(4.dp))
+                        
+                        Text(
+                            text = "Permanently delete your account and all data",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                        )
                     } else {
                         // View Mode
                         ProfileInfoCard(
@@ -286,11 +312,21 @@ fun ProfileScreen(
                 }
             }
             is UiState.Error -> {
-                Box(
+                val errorMsg = (profileState as UiState.Error).message
+                Column(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Error loading profile", color = Error)
+                    Text(
+                        text = "Error: $errorMsg", 
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = { viewModel.loadProfile() }) {
+                        Text("Retry")
+                    }
                 }
             }
             else -> {}
@@ -308,7 +344,7 @@ private fun ProfileInfoCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = Parchment),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
@@ -316,18 +352,18 @@ private fun ProfileInfoCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = DeepPurple)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column {
                 Text(
                     text = label,
                     fontSize = 12.sp,
-                    color = DeepNavy.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = value,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = DeepNavy
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

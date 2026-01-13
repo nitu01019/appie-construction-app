@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Splash Screen Theme -->
+    <!-- 
+    Native Android Splash - Shows app icon instantly when app opens
+    Then transitions to Compose splash for the beautiful animated design
+    -->
     <style name="Theme.ConstructionManager.Splash" parent="Theme.SplashScreen">
+        <!-- White background -->
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_app_logo</item>
-        <item name="windowSplashScreenAnimationDuration">1000</item>
+        <!-- App icon in center -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <!-- Icon background color -->
+        <item name="windowSplashScreenIconBackgroundColor">@color/splash_icon_background</item>
+        <!-- Post-splash theme -->
         <item name="postSplashScreenTheme">@style/Theme.ConstructionManager</item>
     </style>
 </resources>

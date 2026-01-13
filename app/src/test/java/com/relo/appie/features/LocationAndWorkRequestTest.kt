@@ -14,7 +14,7 @@ class LocationAndWorkRequestTest {
     // ==================== Location Model Tests ====================
 
     @Test
-    fun `location isValid returns true for non-zero coordinates`() {
+    fun `location hasValidCoordinates returns true for non-zero coordinates`() {
         val location = Location(
             latitude = 28.6139,
             longitude = 77.2090,
@@ -22,11 +22,11 @@ class LocationAndWorkRequestTest {
             area = "Connaught Place"
         )
         
-        assertTrue("Location with coordinates should be valid", location.isValid())
+        assertTrue("Location with coordinates should be valid", location.hasValidCoordinates())
     }
 
     @Test
-    fun `location isValid returns false for zero coordinates`() {
+    fun `location hasValidCoordinates returns false for zero coordinates`() {
         val location = Location(
             latitude = 0.0,
             longitude = 0.0,
@@ -34,7 +34,7 @@ class LocationAndWorkRequestTest {
             area = "Unknown"
         )
         
-        assertFalse("Location with zero coordinates should be invalid", location.isValid())
+        assertFalse("Location with zero coordinates should be invalid", location.hasValidCoordinates())
     }
 
     @Test

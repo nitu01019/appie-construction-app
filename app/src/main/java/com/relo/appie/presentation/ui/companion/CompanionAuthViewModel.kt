@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.domain.repository.WorkerRepository
+import com.relo.appie.domain.repository.OtpResult
+import com.relo.appie.domain.repository.OtpStatus
 import com.relo.appie.util.Resource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +17,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class CompanionAuthViewModel @Inject constructor(
-    private val workerRepository: WorkerRepository
+    private val workerRepository: WorkerRepository,
+    private val sessionManager: com.relo.appie.data.session.CompanionSessionManager
 ) : ViewModel() {
 
     private val _loginState = MutableStateFlow<UiState<Worker>>(UiState.Empty)
@@ -24,6 +27,10 @@ class CompanionAuthViewModel @Inject constructor(
     // Step 1: Check if phone number exists
     private val _phoneCheckState = MutableStateFlow<UiState<Boolean>>(UiState.Empty)
     val phoneCheckState: StateFlow<UiState<Boolean>> = _phoneCheckState.asStateFlow()
+    
+    // OTP Send State - explicit success/failure
+    private val _otpSendState = MutableStateFlow<UiState<OtpResult>>(UiState.Empty)
+    val otpSendState: StateFlow<UiState<OtpResult>> = _otpSendState.asStateFlow()
 
     fun checkPhoneNumber(phone: String) {
         viewModelScope.launch {
@@ -38,14 +45,53 @@ class CompanionAuthViewModel @Inject constructor(
         }
     }
     
+    /**
+     * Send OTP to phone - The RELIABLE flow
+     * 1. Validates phone exists (registered by contractor)
+     * 2. Generates OTP server-side
+     * 3. Returns explicit status (OTP_SENT, INVALID_COMPANION, RATE_LIMITED, DELIVERY_FAILED)
+     * 
+     * Does NOT depend on app reinstall or local cache
+     */
+    fun sendOtp(phone: String) {
+        viewModelScope.launch {
+            _otpSendState.value = UiState.Loading
+            workerRepository.sendOtpToPhone(phone).collect { resource ->
+                when (resource) {
+                    is Resource.Success -> {
+                        val result = resource.data
+                        if (result != null) {
+                            _otpSendState.value = UiState.Success(result)
+                        } else {
+                            _otpSendState.value = UiState.Error("Unknown error")
+                        }
+                    }
+                    is Resource.Error -> {
+                        _otpSendState.value = UiState.Error(resource.message ?: "Failed to send OTP")
+                    }
+                    is Resource.Loading -> {
+                        _otpSendState.value = UiState.Loading
+                    }
+                }
+            }
+        }
+    }
+    
     fun verifyOtp(phone: String, otp: String) {
         viewModelScope.launch {
             _loginState.value = UiState.Loading
             workerRepository.verifyOtp(phone, otp).collect { resource ->
                 when (resource) {
                     is Resource.Success -> {
-                        resource.data?.let {
-                            _loginState.value = UiState.Success(it)
+                        resource.data?.let { profile ->
+                            // Save session with timestamp and contractorId for chat functionality
+                            sessionManager.setCompanionSession(
+                                workerId = profile.workerId,
+                                phone = profile.phone,
+                                name = profile.name,
+                                contractorId = profile.contractorId.ifEmpty { profile.userId }
+                            )
+                            _loginState.value = UiState.Success(profile)
                         } ?: run {
                              _loginState.value = UiState.Error("Unknown error")
                         }
@@ -64,5 +110,6 @@ class CompanionAuthViewModel @Inject constructor(
     fun resetState() {
         _loginState.value = UiState.Empty
         _phoneCheckState.value = UiState.Empty
+        _otpSendState.value = UiState.Empty
     }
 }

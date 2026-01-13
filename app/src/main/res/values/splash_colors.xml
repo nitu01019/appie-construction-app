@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Splash screen colors -->
-    <color name="splash_background">#6200EE</color>
-    <color name="splash_text">#FFFFFF</color>
+    <!-- Splash screen colors - Clean white theme -->
+    <color name="splash_background">#F8F9FA</color>
+    <color name="splash_icon_background">#6C63FF</color>
+    <color name="splash_text">#1A1A2E</color>
+    <color name="splash_glow">#6C63FF</color>
+    <color name="splash_glow_secondary">#00D9FF</color>
 </resources>

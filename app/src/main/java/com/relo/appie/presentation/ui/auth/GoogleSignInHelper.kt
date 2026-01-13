@@ -8,18 +8,22 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.auth.api.identity.SignInClient
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import com.relo.appie.BuildConfig
 import kotlinx.coroutines.tasks.await
 
 /**
  * Google Sign-In Helper using One Tap Sign-In
+ * 
+ * SECURITY: OAuth Client ID is loaded from BuildConfig (set in local.properties)
+ * Backend devs: Add GOOGLE_WEB_CLIENT_ID=your_client_id to local.properties
  */
 class GoogleSignInHelper(private val context: Context) {
     
     private val oneTapClient: SignInClient = Identity.getSignInClient(context)
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
     
-    // Web Client ID from google-services.json
-    private val webClientId = "1001669263524-kpi8onjkmvaanlpa1gkncgdgmmenjiem.apps.googleusercontent.com"
+    // SECURITY FIX: Load Web Client ID from BuildConfig instead of hardcoding
+    private val webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
     
     /**
      * Build sign-in request

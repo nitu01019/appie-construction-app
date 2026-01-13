@@ -309,6 +309,7 @@ class AttendanceFeatureTests {
             }
             AttendanceStatus.HALF_DAY -> dailyWage * 0.5
             AttendanceStatus.ABSENT -> 0.0
+            AttendanceStatus.CHECKED_IN, AttendanceStatus.CHECKED_OUT -> 0.0
         }
     }
 }

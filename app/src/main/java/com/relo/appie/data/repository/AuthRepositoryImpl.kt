@@ -16,16 +16,109 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 import javax.inject.Inject
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.relo.appie.util.ImageCompressor
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class AuthRepositoryImpl @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val storage: FirebaseStorage
+    private val storage: FirebaseStorage,
+    @ApplicationContext private val context: Context
 ) : AuthRepository {
 
     companion object {
         private const val CONTRACTORS_COLLECTION = "contractors"
         private const val PROFILE_PHOTOS_PATH = "profile_photos"
+    }
+
+    /**
+     * Check if email already exists in the system
+     */
+    override suspend fun checkEmailExists(email: String): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            val query = firestore.collection(CONTRACTORS_COLLECTION)
+                .whereEqualTo("email", email.lowercase().trim())
+                .limit(1)
+                .get()
+                .await()
+            emit(Resource.Success(!query.isEmpty))
+        } catch (e: Exception) {
+            android.util.Log.e("AuthRepo", "Email check error: ${e.message}")
+            emit(Resource.Error("Failed to validate email: ${e.message}"))
+        }
+    }
+
+    /**
+     * Check if phone already exists in the system
+     */
+    override suspend fun checkPhoneExists(phone: String): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            // Normalize phone number (remove spaces, dashes)
+            val normalizedPhone = phone.replace(Regex("[\\s-]"), "")
+            val query = firestore.collection(CONTRACTORS_COLLECTION)
+                .whereEqualTo("phone", normalizedPhone)
+                .limit(1)
+                .get()
+                .await()
+            emit(Resource.Success(!query.isEmpty))
+        } catch (e: Exception) {
+            android.util.Log.e("AuthRepo", "Phone check error: ${e.message}")
+            emit(Resource.Error("Failed to validate phone: ${e.message}"))
+        }
+    }
+
+
+    /**
+     * Register user with phone number + password
+     * Uses dummy email strategy for Firebase Auth compatibility
+     */
+    override suspend fun registerWithPhone(
+        name: String,
+        phone: String,
+        password: String
+    ): Flow<Resource<Contractor>> = flow {
+        emit(Resource.Loading())
+        try {
+            val normalizedPhone = phone.replace(Regex("[\\s-]"), "")
+            val dummyEmail = "$normalizedPhone@appie.local"
+            
+            // Create Firebase Auth account
+            val authResult = auth.createUserWithEmailAndPassword(dummyEmail, password).await()
+            val uid = authResult.user?.uid ?: throw Exception("Failed to create user")
+
+            val contractorId = generateContractorId()
+
+            val contractor = Contractor(
+                uid = uid,
+                contractorId = contractorId,
+                name = name,
+                email = "",
+                phone = normalizedPhone,
+                role = "contractor",
+                profilePhoto = "",
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+
+            // Store to Firestore
+            firestore.collection(CONTRACTORS_COLLECTION)
+                .document(uid)
+                .set(contractor)
+                .await()
+            
+            // CRITICAL: Prevent auto-login
+            auth.signOut()
+
+            emit(Resource.Success(contractor))
+        } catch (e: Exception) {
+            android.util.Log.e("AuthRepo", "Phone registration error: ${e.message}")
+            emit(Resource.Error("Registration failed: ${e.message}"))
+        }
     }
 
     override suspend fun registerContractor(
@@ -38,7 +131,10 @@ class AuthRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
 
         try {
-            val authResult = auth.createUserWithEmailAndPassword(email, password).await()
+            // Relaxed timeout to 30s to handle slow networks and heavier background tasks
+            val authResult = kotlinx.coroutines.withTimeout(30000) {
+                auth.createUserWithEmailAndPassword(email, password).await()
+            }
             val uid = authResult.user?.uid ?: throw Exception("Failed to create user")
 
             val contractorId = generateContractorId()
@@ -68,8 +164,20 @@ class AuthRepositoryImpl @Inject constructor(
 
             emit(Resource.Success(contractor))
 
+        } catch (e: com.google.firebase.FirebaseNetworkException) {
+            android.util.Log.e("AuthRepo", "Network Error during registration", e)
+            emit(Resource.Error("Network Error: ${e.message ?: "Check your connection"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+            emit(Resource.Error("Email Collision: ${e.message ?: "Email already in use"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) {
+            emit(Resource.Error("Invalid Credentials: ${e.message ?: "Check your email/password"}"))
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            android.util.Log.e("AuthRepo", "Registration Timed out (30s)")
+            emit(Resource.Error("Registration timed out. Please try again."))
         } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Registration failed"))
+            e.printStackTrace()
+            android.util.Log.e("AuthRepo", "Registration Error: ${e.javaClass.simpleName} - ${e.message}")
+            emit(Resource.Error("Registration Error: ${e.message ?: "Unknown error occurred"}"))
         }
     }
 
@@ -80,9 +188,13 @@ class AuthRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
 
         try {
-            val authResult = auth.signInWithEmailAndPassword(email, password).await()
+            // LOGIN TIMEOUT: 30s for robustness (standard for mobile auth)
+            val authResult = kotlinx.coroutines.withTimeout(30000) {
+                auth.signInWithEmailAndPassword(email, password).await()
+            }
             val uid = authResult.user?.uid ?: throw Exception("Authentication failed")
 
+            // RESTORED: Fetch full contractor data from Firestore
             val contractorDoc = firestore.collection(CONTRACTORS_COLLECTION)
                 .document(uid)
                 .get()
@@ -105,8 +217,22 @@ class AuthRepositoryImpl @Inject constructor(
 
             emit(Resource.Success(contractor))
 
+        } catch (e: com.google.firebase.FirebaseNetworkException) {
+            android.util.Log.e("AuthRepo", "Network Error during login", e)
+            emit(Resource.Error("Network Error: ${e.message ?: "Check your connection"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthInvalidUserException) {
+            emit(Resource.Error("Account issue: ${e.message ?: "User not found"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) {
+            emit(Resource.Error("Auth Error: ${e.message ?: "Invalid password/email"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+            emit(Resource.Error("Email Collision: ${e.message ?: "Email already in use"}"))
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            android.util.Log.e("AuthRepo", "Login Timed out (30s)")
+            emit(Resource.Error("Login timed out. Please check your network and try again."))
         } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Login failed"))
+            e.printStackTrace()
+            android.util.Log.e("AuthRepo", "Login Error: ${e.javaClass.simpleName} - ${e.message}")
+            emit(Resource.Error("Login failed: ${e.message ?: "Unknown error occurred"}"))
         }
     }
 
@@ -132,7 +258,7 @@ class AuthRepositoryImpl @Inject constructor(
                 ?: throw Exception("Invalid contractor data")
 
             val authResult = auth.signInWithEmailAndPassword(email, password).await()
-            val uid = authResult.user?.uid ?: throw Exception("Authentication failed")
+            if (authResult.user == null) throw Exception("Authentication failed")
 
             val contractorDto = contractorDoc.toObject(ContractorDto::class.java)
                 ?: throw Exception("Failed to parse contractor data")
@@ -243,6 +369,24 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun deleteAccount(): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            val user = auth.currentUser
+            if (user != null) {
+                // Delete from Firestore
+                firestore.collection(CONTRACTORS_COLLECTION).document(user.uid).delete().await()
+                // Delete Auth account
+                user.delete().await()
+                emit(Resource.Success(true))
+            } else {
+                emit(Resource.Error("No user logged in"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Failed to delete account"))
+        }
+    }
+
     private suspend fun generateContractorId(): String {
         var contractorId: String
         var exists = true
@@ -264,12 +408,15 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     private suspend fun uploadProfilePhoto(uid: String, uri: Uri): String {
+        // Compress image before upload (reduces ~5MB to ~100KB)
+        val compressedUri = ImageCompressor.compressImage(context, uri)
+        
         val fileName = "$uid-${System.currentTimeMillis()}.jpg"
         val storageRef = storage.reference
             .child(PROFILE_PHOTOS_PATH)
             .child(fileName)
 
-        storageRef.putFile(uri).await()
+        storageRef.putFile(compressedUri).await()
         return storageRef.downloadUrl.await().toString()
     }
     
@@ -277,50 +424,42 @@ class AuthRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
-            // Sign in with Google credential
+            // LOGIN TIMEOUT: Increased to 30s for robustness
             val credential = com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)
-            val authResult = auth.signInWithCredential(credential).await()
-            val uid = authResult.user?.uid ?: throw Exception("Google authentication failed")
-            val user = authResult.user ?: throw Exception("User is null")
-            
-            // Check if contractor profile exists
-            val contractorDoc = firestore.collection(CONTRACTORS_COLLECTION)
-                .document(uid)
-                .get()
-                .await()
-            
-            val contractor = if (contractorDoc.exists()) {
-                // Existing user
-                val contractorDto = contractorDoc.toObject(ContractorDto::class.java)
-                    ?: throw Exception("Failed to parse contractor data")
-                contractorDto.toContractor()
-            } else {
-                // New user - create profile
-                val newContractor = Contractor(
-                    uid = uid,
-                    contractorId = generateContractorId(),
-                    name = user.displayName ?: "Google User",
-                    email = user.email ?: "",
-                    phone = user.phoneNumber ?: "",
-                    role = "contractor",
-                    profilePhoto = user.photoUrl?.toString() ?: "",
-                    createdAt = System.currentTimeMillis(),
-                    updatedAt = System.currentTimeMillis()
-                )
-                
-                // Save to Firestore
-                firestore.collection(CONTRACTORS_COLLECTION)
-                    .document(uid)
-                    .set(newContractor)
-                    .await()
-                
-                newContractor
+            val authResult = kotlinx.coroutines.withTimeout(30000) {
+                auth.signInWithCredential(credential).await()
             }
+            
+            val user = authResult.user ?: throw Exception("User is null")
+            val uid = user.uid
+            
+            // Create minimal contractor immediately
+            val contractor = Contractor(
+                uid = uid,
+                contractorId = "", // Pending load
+                name = user.displayName ?: "Google User",
+                email = user.email ?: "",
+                phone = user.phoneNumber ?: "",
+                role = "contractor",
+                profilePhoto = user.photoUrl?.toString() ?: "",
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
             
             emit(Resource.Success(contractor))
             
+        } catch (e: com.google.firebase.FirebaseNetworkException) {
+            android.util.Log.e("AuthRepo", "Google Login Network Error", e)
+            emit(Resource.Error("Network Error: ${e.message ?: "Check your connection"}"))
+        } catch (e: com.google.firebase.auth.FirebaseAuthInvalidUserException) {
+            emit(Resource.Error("Account Issue: ${e.message ?: "User not found"}"))
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            android.util.Log.e("AuthRepo", "Google Login Timed out (30s)")
+            emit(Resource.Error("Google login timed out. Please try again."))
         } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Google sign-in failed"))
+            e.printStackTrace()
+            android.util.Log.e("AuthRepo", "Google Login Error: ${e.javaClass.simpleName} - ${e.message}")
+            emit(Resource.Error("Google Sign-In Error: ${e.message ?: "Unknown error occurred"}"))
         }
     }
 }

@@ -6,12 +6,21 @@ import com.google.firebase.firestore.ServerTimestamp
 /**
  * Worker model as per PRD Feature 4: Worker Management
  * 
+ * CRITICAL: Every worker MUST have a contractorId.
+ * This links the worker to the contractor who added them.
+ * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
 data class Worker(
     val workerId: String = "",
+    
+    // MANDATORY: The contractor who owns/added this worker
+    val contractorId: String = "",
+    
+    // Optional: Firebase Auth userId if worker creates their own account
     val userId: String = "",
+    
     val name: String = "",
     val photo: String = "",
     val phone: String = "",

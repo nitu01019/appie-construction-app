@@ -7,7 +7,9 @@ import com.relo.appie.domain.repository.ExpenseRepository
 import com.relo.appie.util.Resource
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
@@ -21,66 +23,48 @@ class ExpenseRepositoryImpl @Inject constructor(
     private val expensesCollection = "expenses"
     private val receiptsPath = "expense_receipts"
 
-    override fun getAllExpenses(contractorId: String): Flow<Resource<List<Expense>>> = flow {
-        emit(Resource.Loading())
+    override fun getAllExpenses(contractorId: String): Flow<Resource<List<Expense>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            // Check cache first
-            val cacheKey = "${CacheManager.KEY_EXPENSES}_$contractorId"
-            val cached = cacheManager.get<List<Expense>>(cacheKey)
-            
-            if (cached != null) {
-                emit(Resource.Success(cached))
-                return@flow
+        val registration = firestore.collection(expensesCollection)
+            .whereEqualTo("userId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val expenses = snapshot.documents.mapNotNull { 
+                        it.toObject(Expense::class.java) 
+                    }
+                    trySend(Resource.Success(expenses))
+                }
             }
             
-            val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("userId", contractorId)
-                .get()
-                .await()
-
-            val expenses = snapshot.documents.mapNotNull { 
-                it.toObject(Expense::class.java) 
-            }
-            
-            // Store in cache
-            cacheManager.put(cacheKey, expenses)
-            
-            emit(Resource.Success(expenses))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to load expenses"))
-        }
+        awaitClose { registration.remove() }
     }
 
-    override fun getExpensesByProject(projectId: String): Flow<Resource<List<Expense>>> = flow {
-        emit(Resource.Loading())
+    override fun getExpensesByProject(projectId: String): Flow<Resource<List<Expense>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            // Check cache first
-            val cacheKey = "${CacheManager.KEY_PROJECT_EXPENSES_PREFIX}$projectId"
-            val cached = cacheManager.get<List<Expense>>(cacheKey)
-            
-            if (cached != null) {
-                emit(Resource.Success(cached))
-                return@flow
+        val registration = firestore.collection(expensesCollection)
+            .whereEqualTo("projectId", projectId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val expenses = snapshot.documents.mapNotNull { 
+                        it.toObject(Expense::class.java) 
+                    }
+                    trySend(Resource.Success(expenses))
+                }
             }
             
-            val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("projectId", projectId)
-                .get()
-                .await()
-
-            val expenses = snapshot.documents.mapNotNull { 
-                it.toObject(Expense::class.java) 
-            }
-            
-            // Store in cache
-            cacheManager.put(cacheKey, expenses)
-            
-            emit(Resource.Success(expenses))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to load expenses"))
-        }
+        awaitClose { registration.remove() }
     }
 
     override fun getExpensesByCategory(categoryId: String): Flow<Resource<List<Expense>>> = flow {
@@ -198,24 +182,27 @@ class ExpenseRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getTotalExpenses(contractorId: String): Flow<Resource<Double>> = flow {
-        emit(Resource.Loading())
+    override suspend fun getTotalExpenses(contractorId: String): Flow<Resource<Double>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            val snapshot = firestore.collection(expensesCollection)
-                .whereEqualTo("userId", contractorId)
-                .get()
-                .await()
-
-            var total = 0.0
-            snapshot.documents.forEach { doc ->
-                total += doc.getDouble("amount") ?: 0.0
+        val registration = firestore.collection(expensesCollection)
+            .whereEqualTo("userId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    var total = 0.0
+                    snapshot.documents.forEach { doc ->
+                        total += doc.getDouble("amount") ?: 0.0
+                    }
+                    trySend(Resource.Success(total))
+                }
             }
             
-            emit(Resource.Success(total))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to calculate total expenses"))
-        }
+        awaitClose { registration.remove() }
     }
 
     private suspend fun uploadReceipt(expenseId: String, uri: Uri): String {

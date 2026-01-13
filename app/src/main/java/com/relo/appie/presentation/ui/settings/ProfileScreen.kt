@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.FullScreenLoading
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 
 /**
@@ -52,7 +53,7 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    FullScreenLoading()
                 }
             }
             is UiState.Success -> {

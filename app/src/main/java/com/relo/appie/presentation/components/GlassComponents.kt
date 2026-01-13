@@ -1,361 +1,353 @@
 package com.relo.appie.presentation.components
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
+import androidx.compose.ui.unit.sp
+import com.relo.appie.presentation.theme.*
 
 /**
- * Glassmorphism Card Component
- * Creates a frosted glass effect with blur and transparency
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * GLASS UI COMPONENTS
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 
+ * Reusable glassmorphism components for the Glass UI theme
+ */
+
+/**
+ * Glass Card - Frosted glass effect card
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(cornerRadius),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.15f)
-        )
-    ) {
-        Box(
-            modifier = Modifier
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.25f),
-                            Color.White.copy(alpha = 0.10f)
-                        )
+    val shape = RoundedCornerShape(GlassParams.CORNER_RADIUS.dp)
+    
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0x25FFFFFF),
+                        Color(0x10FFFFFF)
                     )
                 )
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
             )
-        }
-    }
-}
-
-/**
- * Glassmorphism Surface with border glow
- */
-@Composable
-fun GlassSurface(
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 16.dp,
-    content: @Composable BoxScope.() -> Unit
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(cornerRadius),
-        color = Color.White.copy(alpha = 0.12f),
-        shadowElevation = 8.dp,
-        tonalElevation = 4.dp
+            .border(
+                width = GlassParams.BORDER_WIDTH.dp,
+                color = Color(0x30FFFFFF),
+                shape = shape
+            )
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick)
+                else Modifier
+            )
     ) {
-        Box(
-            modifier = Modifier
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.2f),
-                            Color.White.copy(alpha = 0.05f)
-                        )
-                    )
-                ),
+        Column(
+            modifier = Modifier.padding(16.dp),
             content = content
         )
     }
 }
 
 /**
- * Animated gradient background with floating orbs
+ * Glass Stat Card - For displaying statistics
  */
 @Composable
-fun AnimatedGradientBackground(
+fun GlassStatCard(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    subtitle: String? = null,
+    accentColor: Color = GlassAccentCyan,
     modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
+    onClick: (() -> Unit)? = null
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "bg_animation")
-    
-    // Animate gradient colors
-    val animatedOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(20000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "gradient_offset"
-    )
-    
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF1a237e),  // Deep indigo
-                        Color(0xFF0d47a1),  // Deep blue
-                        Color(0xFF006064),  // Teal
-                        Color(0xFF004d40)   // Dark teal
-                    ),
-                    start = Offset(animatedOffset, 0f),
-                    end = Offset(animatedOffset + 500f, 1000f)
-                )
-            )
+    GlassCard(
+        modifier = modifier,
+        onClick = onClick
     ) {
-        // Floating orbs
-        FloatingOrbs()
-        content()
-    }
-}
-
-/**
- * Floating animated orbs for background decoration
- */
-@Composable
-private fun FloatingOrbs() {
-    val orbs = remember {
-        List(6) {
-            FloatingOrb(
-                initialX = Random.nextFloat(),
-                initialY = Random.nextFloat(),
-                size = Random.nextFloat() * 100 + 50,
-                color = listOf(
-                    Color(0xFF7C4DFF).copy(alpha = 0.15f),
-                    Color(0xFF448AFF).copy(alpha = 0.12f),
-                    Color(0xFF00E5FF).copy(alpha = 0.10f),
-                    Color(0xFF69F0AE).copy(alpha = 0.12f),
-                    Color(0xFFFF80AB).copy(alpha = 0.10f),
-                    Color(0xFFFFD740).copy(alpha = 0.08f)
-                )[it % 6],
-                speed = Random.nextFloat() * 0.5f + 0.2f
-            )
-        }
-    }
-    
-    val infiniteTransition = rememberInfiniteTransition(label = "orbs")
-    
-    orbs.forEachIndexed { index, orb ->
-        val animatedX by infiniteTransition.animateFloat(
-            initialValue = orb.initialX,
-            targetValue = orb.initialX + 0.1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = (5000 / orb.speed).toInt(),
-                    easing = FastOutSlowInEasing
-                ),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "orb_x_$index"
-        )
-        
-        val animatedY by infiniteTransition.animateFloat(
-            initialValue = orb.initialY,
-            targetValue = orb.initialY + 0.15f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = (7000 / orb.speed).toInt(),
-                    easing = FastOutSlowInEasing
-                ),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "orb_y_$index"
-        )
-        
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = orb.color,
-                radius = orb.size,
-                center = Offset(
-                    x = (animatedX * size.width) % size.width,
-                    y = (animatedY * size.height) % size.height
-                )
-            )
-        }
-    }
-}
-
-private data class FloatingOrb(
-    val initialX: Float,
-    val initialY: Float,
-    val size: Float,
-    val color: Color,
-    val speed: Float
-)
-
-/**
- * Premium gradient card with animated border
- */
-@Composable
-fun PremiumGlassCard(
-    modifier: Modifier = Modifier,
-    gradientColors: List<Color> = listOf(
-        Color(0xFF667eea),
-        Color(0xFF764ba2)
-    ),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "card_glow")
-    
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow"
-    )
-    
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                brush = Brush.linearGradient(
-                    colors = gradientColors.map { it.copy(alpha = glowAlpha) }
-                )
-            )
-            .padding(1.dp)
-    ) {
-        Card(
-            shape = RoundedCornerShape(19.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF1E1E2E).copy(alpha = 0.85f)
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
         ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.08f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    content = content
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    color = GlassTextSecondary,
+                    fontWeight = FontWeight.Medium
                 )
-            }
-        }
-    }
-}
-
-/**
- * Pulsing glow effect for icons/buttons
- */
-@Composable
-fun PulsingGlow(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary,
-    content: @Composable () -> Unit
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
-    )
-    
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.6f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
-    
-    Box(modifier = modifier) {
-        // Glow behind
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .blur(20.dp)
-                .background(color.copy(alpha = alpha), CircleShape)
-        )
-        content()
-    }
-}
-
-/**
- * Wave animation at bottom of screen
- */
-@Composable
-fun AnimatedWaves(
-    modifier: Modifier = Modifier,
-    waveColor: Color = Color.White.copy(alpha = 0.1f)
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "waves")
-    
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(100.dp)
-    ) {
-        val width = size.width
-        val height = size.height
-        
-        for (i in 0..3) {
-            val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(0f, height)
-                
-                for (x in 0..width.toInt() step 10) {
-                    val angle = Math.toRadians((x + phase + i * 30).toDouble())
-                    val y = height - 30 - (sin(angle) * 20 * (i + 1)).toFloat()
-                    lineTo(x.toFloat(), y)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = value,
+                    fontSize = 28.sp,
+                    color = GlassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                if (subtitle != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = accentColor
+                    )
                 }
-                
-                lineTo(width, height)
-                close()
             }
             
-            drawPath(
-                path = path,
-                color = waveColor.copy(alpha = 0.05f * (4 - i))
+            // Icon with glow effect
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accentColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Glass Icon Button - Circular frosted button
+ */
+@Composable
+fun GlassIconButton(
+    icon: ImageVector,
+    label: String,
+    accentColor: Color = GlassAccentBlue,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.3f),
+                            accentColor.copy(alpha = 0.1f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    color = accentColor.copy(alpha = 0.4f),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accentColor,
+                modifier = Modifier.size(26.dp)
             )
         }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = GlassTextSecondary,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * Glass Section Header
+ */
+@Composable
+fun GlassSectionHeader(
+    title: String,
+    actionText: String? = null,
+    onActionClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = GlassTextPrimary
+        )
+        if (actionText != null && onActionClick != null) {
+            TextButton(onClick = onActionClick) {
+                Text(
+                    text = actionText,
+                    fontSize = 13.sp,
+                    color = GlassAccentCyan,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Glass Progress Bar
+ */
+@Composable
+fun GlassProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+    backgroundColor: Color = Color(0x20FFFFFF),
+    progressColor: Color = GlassAccentCyan
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
+            .background(backgroundColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction = progress.coerceIn(0f, 1f))
+                .clip(RoundedCornerShape(height / 2))
+                .background(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            progressColor,
+                            progressColor.copy(alpha = 0.7f)
+                        )
+                    )
+                )
+        )
+    }
+}
+
+/**
+ * Glass Chip / Tag
+ */
+@Composable
+fun GlassChip(
+    text: String,
+    color: Color = GlassAccentPurple,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(color.copy(alpha = 0.2f))
+            .border(
+                width = 1.dp,
+                color = color.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            color = color,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * Glass Divider
+ */
+@Composable
+fun GlassDivider(
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0x40FFFFFF),
+                        Color.Transparent
+                    )
+                )
+            )
+    )
+}
+
+/**
+ * Glass Management Item - For management section grid
+ */
+@Composable
+fun GlassManagementItem(
+    icon: ImageVector,
+    label: String,
+    accentColor: Color = GlassAccentPurple,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(72.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(accentColor.copy(alpha = 0.15f))
+                .border(
+                    width = 1.dp,
+                    color = accentColor.copy(alpha = 0.3f),
+                    shape = RoundedCornerShape(12.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accentColor,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = GlassTextSecondary,
+            fontWeight = FontWeight.Medium
+        )
     }
 }

@@ -35,7 +35,7 @@ class SessionCacheManagerTest {
             name = "Test User",
             email = "test@test.com",
             phone = "1234567890",
-            role = UserType.CONTRACTOR
+            role = "contractor"
         )
         
         cacheManager.cacheProfile(profile)
@@ -51,7 +51,7 @@ class SessionCacheManagerTest {
             id = "123",
             userId = "123",
             name = "Test",
-            role = UserType.CONTRACTOR
+            role = "contractor"
         )
         
         assertFalse(cacheManager.hasValidProfileCache())
@@ -105,8 +105,8 @@ class SessionCacheManagerTest {
     @Test
     fun `getCachedContractors returns cached list`() {
         val contractors = listOf(
-            UserProfile(id = "1", userId = "1", name = "Contractor A", role = UserType.CONTRACTOR),
-            UserProfile(id = "2", userId = "2", name = "Contractor B", role = UserType.CONTRACTOR)
+            UserProfile(id = "1", userId = "1", name = "Contractor A", role = "contractor"),
+            UserProfile(id = "2", userId = "2", name = "Contractor B", role = "contractor")
         )
         
         cacheManager.cacheContractors(contractors)
@@ -121,9 +121,9 @@ class SessionCacheManagerTest {
     @Test
     fun `clearAllCaches removes all cached data`() {
         // Cache everything
-        cacheManager.cacheProfile(UserProfile(id = "1", userId = "1", name = "Test", role = UserType.CONTRACTOR))
+        cacheManager.cacheProfile(UserProfile(id = "1", userId = "1", name = "Test", role = "contractor"))
         cacheManager.cacheLocation(Location(latitude = 28.0, longitude = 77.0, city = "Delhi"))
-        cacheManager.cacheContractors(listOf(UserProfile(id = "2", userId = "2", name = "C", role = UserType.CONTRACTOR)))
+        cacheManager.cacheContractors(listOf(UserProfile(id = "2", userId = "2", name = "C", role = "contractor")))
         
         // All should be cached
         assertNotNull(cacheManager.getCachedProfile())

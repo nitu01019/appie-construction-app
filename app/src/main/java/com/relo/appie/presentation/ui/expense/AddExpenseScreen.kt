@@ -12,11 +12,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.relo.appie.domain.model.Worker
+import com.relo.appie.presentation.ui.project.ProjectViewModel
 import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.PaymentMethod
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.displayName
 import com.relo.appie.domain.model.icon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import com.relo.appie.util.IndianNumberParser
+import java.util.Locale
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * AddExpenseScreen - Record new expense for a project
@@ -27,22 +35,41 @@ fun AddExpenseScreen(
     projectId: String = "",
     onNavigateBack: () -> Unit,
     onExpenseCreated: () -> Unit,
-    viewModel: ExpenseViewModel = hiltViewModel()
+    viewModel: ExpenseViewModel = hiltViewModel(),
+    projectViewModel: ProjectViewModel = hiltViewModel()
 ) {
     val saveState by viewModel.saveExpenseState.collectAsStateWithLifecycle()
+    val projectAccountingState by projectViewModel.projectAccountingState.collectAsStateWithLifecycle()
+    val assignedWorkersState by projectViewModel.assignedWorkersState.collectAsStateWithLifecycle()
     
     var category by remember { mutableStateOf(ExpenseCategory.CEMENT) }
     var amount by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var vendorName by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
+    var selectedCompanionId by remember { mutableStateOf("") }
+    var selectedCompanionName by remember { mutableStateOf("") }
     
     var showCategoryMenu by remember { mutableStateOf(false) }
     var showPaymentMethodMenu by remember { mutableStateOf(false) }
+    var showCompanionMenu by remember { mutableStateOf(false) }
     
+    val snackbarHostState = remember { SnackbarHostState() }
     val isLoading = saveState is UiState.Loading
+    
+    LaunchedEffect(projectId) {
+        if (projectId.isNotEmpty()) {
+            projectViewModel.loadProjectDetailWithAccounting(projectId)
+        }
+    }
     
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
+            snackbarHostState.showSnackbar(
+                message = "Expense added successfully ✅",
+                duration = SnackbarDuration.Short
+            )
+            kotlinx.coroutines.delay(500)
             onExpenseCreated()
         }
     }
@@ -57,7 +84,8 @@ fun AddExpenseScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -80,6 +108,40 @@ fun AddExpenseScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // Project Link Indicator
+            if (projectId.isNotEmpty()) {
+                val projectName = when(val state = projectAccountingState) {
+                    is UiState.Success -> state.data.project.projectName
+                    else -> "Loading project..."
+                }
+                
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Link,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Linked to: $projectName",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             
             Spacer(modifier = Modifier.height(8.dp))
             
@@ -149,23 +211,31 @@ fun AddExpenseScreen(
             }
             
             // Amount *
-            OutlinedTextField(
-                value = amount,
-                onValueChange = { 
-                    // Only allow numbers
-                    if (it.isEmpty() || it.all { char -> char.isDigit() || char == '.' }) {
-                        amount = it 
-                    }
-                },
-                label = { Text("Amount *") },
-                placeholder = { Text("e.g., 5000") },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !isLoading,
-                leadingIcon = {
-                    Text("₹", style = MaterialTheme.typography.titleMedium)
-                }
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = {
+                        // Allow numbers and dot
+                        if (it.isEmpty() || it.all { ch -> ch.isDigit() || ch == '.' }) {
+                            amount = it
+                        }
+                    },
+                    label = { Text("Amount *") },
+                    placeholder = { Text("e.g., 10 lakh or 5000") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = !isLoading,
+                    leadingIcon = {
+                        Text("₹", style = MaterialTheme.typography.titleMedium)
+                    }
+                )
+                // Press-and-hold mic UX
+                // Voice buttons removed
+            }
             
             // Payment Method
             ExposedDropdownMenuBox(
@@ -202,7 +272,65 @@ fun AddExpenseScreen(
                 }
             }
             
-            // Description (Optional)
+            // Companion Selection (Only for Wages)
+            if (category == ExpenseCategory.WORKER_WAGES) {
+                val assignedWorkers = (assignedWorkersState as? UiState.Success<List<Worker>>)?.data ?: emptyList()
+                
+                ExposedDropdownMenuBox(
+                    expanded = showCompanionMenu,
+                    onExpandedChange = { if (assignedWorkers.isNotEmpty()) showCompanionMenu = it }
+                ) {
+                    OutlinedTextField(
+                        value = selectedCompanionName.ifEmpty { 
+                            if (assignedWorkers.isEmpty()) "No companions assigned" else "Select Companion *" 
+                        },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Assign to Companion") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Person, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = showCompanionMenu)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(),
+                        enabled = !isLoading && assignedWorkers.isNotEmpty(),
+                        isError = category == ExpenseCategory.WORKER_WAGES && selectedCompanionId.isEmpty()
+                    )
+                    
+                    if (assignedWorkers.isNotEmpty()) {
+                        ExposedDropdownMenu(
+                            expanded = showCompanionMenu,
+                            onDismissRequest = { showCompanionMenu = false }
+                        ) {
+                            assignedWorkers.forEach { worker ->
+                                DropdownMenuItem(
+                                    text = { Text(worker.name) },
+                                    onClick = {
+                                        selectedCompanionId = worker.workerId
+                                        selectedCompanionName = worker.name
+                                        showCompanionMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                
+                if (assignedWorkers.isEmpty()) {
+                    Text(
+                        text = "Note: Please assign companions to this project first to record wages.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+            
+            // Voice guide removed
+
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
@@ -214,6 +342,20 @@ fun AddExpenseScreen(
                 maxLines = 4,
                 leadingIcon = {
                     Icon(Icons.Default.Edit, contentDescription = null)
+                }
+            )
+            
+            // Vendor/Person Field
+            OutlinedTextField(
+                value = vendorName,
+                onValueChange = { vendorName = it },
+                label = { Text("Vendor/Person (Optional)") },
+                placeholder = { Text("e.g., Sharma Hardware") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isLoading,
+                singleLine = true,
+                leadingIcon = {
+                    Icon(Icons.Default.Person, contentDescription = null)
                 }
             )
             
@@ -234,7 +376,9 @@ fun AddExpenseScreen(
                         category = category,
                         amount = amountValue,
                         description = description,
-                        paymentMethod = paymentMethod
+                        paymentMethod = paymentMethod,
+                        companionId = selectedCompanionId,
+                        companionName = selectedCompanionName
                     )
                 },
                 modifier = Modifier
@@ -242,6 +386,7 @@ fun AddExpenseScreen(
                     .height(56.dp),
                 enabled = amount.isNotBlank() && 
                          (amount.toDoubleOrNull() ?: 0.0) > 0 &&
+                         (category != ExpenseCategory.WORKER_WAGES || selectedCompanionId.isNotEmpty()) &&
                          !isLoading
             ) {
                 if (isLoading) {

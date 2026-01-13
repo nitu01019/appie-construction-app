@@ -23,7 +23,6 @@ import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.domain.model.WorkerStatus
-import com.relo.appie.presentation.components.WorkerListShimmer
 
 /**
  * WorkerListScreen - Display all workers
@@ -45,7 +44,7 @@ fun WorkerListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Workers") },
+                title = { Text("Companions") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -63,14 +62,20 @@ fun WorkerListScreen(
                 onClick = onNavigateToAdd,
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = "Add Worker")
+                Icon(Icons.Default.PersonAdd, contentDescription = "Add Companion")
             }
         }
     ) { paddingValues ->
         when (workersState) {
             is UiState.Loading -> {
-                // Shimmer loading - partial pre-rendering
-                WorkerListShimmer(count = 4)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
             }
             is UiState.Error -> {
                 Box(
@@ -111,13 +116,13 @@ fun WorkerListScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "No workers yet",
+                            "No companions yet",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Button(onClick = onNavigateToAdd) {
                             Icon(Icons.Default.PersonAdd, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Add First Worker")
+                            Text("Add First Companion")
                         }
                     }
                 }

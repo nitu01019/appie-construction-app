@@ -39,7 +39,7 @@ class UserRepositoryImpl @Inject constructor(
             val contractors = snapshot.documents.mapNotNull { doc ->
                 doc.toObject(UserProfile::class.java)
             }.filter { 
-                city.isBlank() || it.location.city.equals(city, ignoreCase = true)
+                city.isBlank() || it.locationObj.city.equals(city, ignoreCase = true)
             }
             
             emit(Resource.Success(contractors))

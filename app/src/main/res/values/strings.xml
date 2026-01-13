@@ -50,4 +50,68 @@
     <!-- Permissions -->
     <string name="permission_required">Permission Required</string>
     <string name="permission_denied">Permission Denied</string>
+    <string name="more_options">More Options</string>
+    <string name="no_requirements">No requirements</string>
+
+    <!-- Hire Module - Registration -->
+    <string name="hire_register_title">Register as Hirer</string>
+    <string name="hire_register_subtitle">Post requirements and find workers</string>
+    <string name="hire_name_hint">Your Name</string>
+    <string name="hire_phone_hint">Phone Number</string>
+    <string name="hire_otp_hint">Enter OTP</string>
+    <string name="hire_location_label">Location</string>
+    <string name="hire_use_gps">Use GPS</string>
+    <string name="hire_enter_manual">Enter Manually</string>
+    <string name="hire_no_location">No location selected</string>
+    <string name="hire_type_label">I am a…</string>
+    <string name="hire_type_individual">Individual</string>
+    <string name="hire_type_shop">Shop Owner</string>
+    <string name="hire_type_business">Business</string>
+    <string name="hire_business_name_hint">Business/Shop Name</string>
+    <string name="hire_send_otp">Send OTP</string>
+    <string name="hire_verify_otp">Verify OTP</string>
+    <string name="hire_complete_registration">Complete Registration</string>
+
+    <!-- Hire Module - Create Requirement -->
+    <string name="hire_post_requirement">Post Requirement</string>
+    <string name="hire_work_title">Work Title</string>
+    <string name="hire_title_hint">e.g. Truck Driver Needed</string>
+    <string name="hire_work_type">Work Type</string>
+    <string name="hire_type_daily_wage">Daily Wage Worker</string>
+    <string name="hire_type_shop_helper">Shop Helper</string>
+    <string name="hire_type_market_helper">Market Helper</string>
+    <string name="hire_type_truck_driver">Truck Driver</string>
+    <string name="hire_type_tractor_driver">Tractor Driver</string>
+    <string name="hire_type_loader">Loader/Unloader</string>
+    <string name="hire_type_helper">Helper/Assistant</string>
+    <string name="hire_type_other">Other</string>
+    <string name="hire_custom_type_hint">Specify work type</string>
+    <string name="hire_work_location">Work Location</string>
+    <string name="hire_using_registered_location">📍 Using your registered location</string>
+    <string name="hire_location_desc_hint">Location description (e.g. Near ABC Market)</string>
+    <string name="hire_work_duration">Work Duration</string>
+    <string name="hire_duration_daily">Daily</string>
+    <string name="hire_duration_weekly">Weekly</string>
+    <string name="hire_duration_monthly">Monthly</string>
+    <string name="hire_duration_contract">Contract</string>
+    <string name="hire_salary">Salary</string>
+    <string name="hire_salary_amount">Amount</string>
+    <string name="hire_start_date">Start Date</string>
+    <string name="hire_select_date">Select Date</string>
+    <string name="hire_notes_label">Additional Notes (Optional)</string>
+    <string name="hire_post_button">Post Requirement</string>
+
+    <!-- Hire Module - Dashboard -->
+    <string name="hire_welcome">Welcome</string>
+    <string name="hire_stat_active">Active</string>
+    <string name="hire_stat_matches">Matches</string>
+    <string name="hire_stat_applicants">Applicants</string>
+    <string name="hire_your_requirements">Your Requirements</string>
+    <string name="hire_empty_title">No requirements yet</string>
+    <string name="hire_empty_subtitle">Tap + to post your first requirement</string>
+    <string name="hire_status_active">ACTIVE</string>
+    <string name="hire_status_closed">CLOSED</string>
+    <string name="hire_status_paused">PAUSED</string>
+    <string name="hire_duration">Duration</string>
+    <string name="hire_starts">Starts</string>
 </resources>

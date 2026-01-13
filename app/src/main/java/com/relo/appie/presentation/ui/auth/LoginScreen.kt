@@ -1,12 +1,14 @@
 package com.relo.appie.presentation.ui.auth
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -14,40 +16,65 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.relo.appie.R
 import com.relo.appie.domain.model.UiState
+import kotlinx.coroutines.launch
+
+// Dark theme colors
+private val DarkBackground = Color(0xFF000000)
+private val DarkSurface = Color(0xFF121212)
+private val DarkFieldBg = Color(0xFF1A1A1A)
+private val DarkFieldBorder = Color(0xFF333333)
+private val BlueAccent = Color(0xFF0095F6)
+private val TextWhite = Color.White
+private val TextGray = Color(0xFF8E8E8E)
 
 /**
- * Login Screen - As per PRD Feature 1: User Authentication
- * Supports Email/Password login with validation
- * 
- * @author Construction Manager Pro Team
- * @since 1.0.0
+ * ViewModel holder for GoogleAuthClient to enable proper Hilt injection
+ * This ensures the GoogleAuthClient singleton is shared and pre-warmed
  */
+@dagger.hilt.android.lifecycle.HiltViewModel
+class GoogleAuthClientHolder @javax.inject.Inject constructor(
+    val googleAuthClient: com.relo.appie.data.remote.google.GoogleAuthClient
+) : androidx.lifecycle.ViewModel()
+
+/**
+ * Login Screen - Dark theme with photo header
+ */
+@Suppress("UNUSED_PARAMETER") // Reserved for future OTP login feature
 @Composable
 fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onNavigateToDashboard: () -> Unit,
     onNavigateToForgotPassword: () -> Unit,
+    onNavigateToPhoneLogin: (() -> Unit)? = null,  // Optional: for OTP login
     viewModel: AuthViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.loginState.collectAsStateWithLifecycle()
     
-    var email by remember { mutableStateOf("") }
+    var loginInput by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var isGoogleLoading by remember { mutableStateOf(false) }
     
     // Handle navigation on success
     LaunchedEffect(uiState) {
         if (uiState is UiState.Success) {
+            // Capture and save location before navigating
+            viewModel.captureAndSaveContractorLocation()
             onNavigateToDashboard()
         }
     }
@@ -55,189 +82,285 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .background(DarkBackground)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize()
         ) {
-            // App Logo/Title
-            Text(
-                text = "Construction Manager Pro",
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary
-            )
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            Text(
-                text = "Manage your projects efficiently",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            
-            Spacer(modifier = Modifier.height(48.dp))
-            
-            // Email Field
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email") },
-                leadingIcon = {
-                    Icon(Icons.Default.Email, contentDescription = "Email")
-                },
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next
-                ),
-                singleLine = true,
-                enabled = uiState !is UiState.Loading
-            )
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Password Field
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                leadingIcon = {
-                    Icon(Icons.Default.Lock, contentDescription = "Password")
-                },
-                trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                        Icon(
-                            imageVector = if (passwordVisible) Icons.Default.Visibility 
-                                else Icons.Default.VisibilityOff,
-                            contentDescription = if (passwordVisible) "Hide password" 
-                                else "Show password"
-                        )
-                    }
-                },
-                visualTransformation = if (passwordVisible) VisualTransformation.None 
-                    else PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (email.isNotBlank() && password.isNotBlank()) {
-                            viewModel.loginWithEmail(email, password)
-                        }
-                    }
-                ),
-                singleLine = true,
-                enabled = uiState !is UiState.Loading
-            )
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            // Forgot Password
-            TextButton(
-                onClick = onNavigateToForgotPassword,
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Text("Forgot Password?")
-            }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Login Button
-            Button(
-                onClick = {
-                    viewModel.loginWithEmail(email, password)
-                },
+            // Photo Header with App Name
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                enabled = email.isNotBlank() && password.isNotBlank() && uiState !is UiState.Loading
+                    .height(220.dp),
+                contentAlignment = Alignment.Center
             ) {
-                if (uiState is UiState.Loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text("Login")
-                }
+                // Background photo (same as button backgrounds)
+                Image(
+                    painter = painterResource(id = R.drawable.bg_role_selection),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                
+                // Dark overlay for text readability
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.4f))
+                )
+                
+                // App Logo/Name in stylish font
+                Text(
+                    text = "Appiey",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = TextWhite,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
             }
             
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Error Message
-            if (uiState is UiState.Error) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
+            // Dark content area with rounded top corners
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset(y = (-24).dp)
+                    .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                    .background(DarkBackground)
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Email/Phone Field
+                DarkTextField(
+                    value = loginInput,
+                    onValueChange = { loginInput = it },
+                    placeholder = "Email or phone number",
+                    enabled = uiState !is UiState.Loading,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    )
+                )
+                
+                Spacer(modifier = Modifier.height(12.dp))
+                
+                // Password Field
+                DarkTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = "Password",
+                    isPassword = true,
+                    passwordVisible = passwordVisible,
+                    onPasswordToggle = { passwordVisible = !passwordVisible },
+                    enabled = uiState !is UiState.Loading,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (loginInput.isNotBlank() && password.isNotBlank()) {
+                                viewModel.login(loginInput, password)
+                            }
+                        }
+                    )
+                )
+                
+                Spacer(modifier = Modifier.height(24.dp))
+                
+                // Login Button
+                Button(
+                    onClick = { viewModel.login(loginInput, password) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    enabled = loginInput.isNotBlank() && password.isNotBlank() && uiState !is UiState.Loading,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BlueAccent,
+                        disabledContainerColor = BlueAccent.copy(alpha = 0.5f)
                     )
                 ) {
+                    if (uiState is UiState.Loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = TextWhite,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(
+                            "Log in",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                // Create Account Button (Outline)
+                OutlinedButton(
+                    onClick = onNavigateToRegister,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BlueAccent)
+                ) {
                     Text(
-                        text = (uiState as UiState.Error).message,
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer
+                        "Create new account",
+                        color = BlueAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Divider
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Divider(modifier = Modifier.weight(1f))
-                Text(
-                    text = "OR",
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Divider(modifier = Modifier.weight(1f))
-            }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Google Sign-In Button
-            OutlinedButton(
-                onClick = { viewModel.signInWithGoogle() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                enabled = uiState !is UiState.Loading
-            ) {
-                Icon(
-                    painter = painterResource(id = android.R.drawable.ic_menu_search),
-                    contentDescription = "Google",
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Continue with Google")
-            }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Register Link
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Don't have an account?",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                TextButton(onClick = onNavigateToRegister) {
-                    Text("Register")
+                
+
+                
+                // Error Message
+                if (uiState is UiState.Error) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = (uiState as UiState.Error).message,
+                        color = Color(0xFFFF6B6B),
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
                 }
+                
+                Spacer(modifier = Modifier.weight(1f))
+                
+                // Google Sign-In - Pre-warmed for instant response
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = rememberCoroutineScope()
+                
+                // Get Hilt-injected GoogleAuthClient and pre-warm on first composition
+                val googleAuthClient: com.relo.appie.data.remote.google.GoogleAuthClient = 
+                    androidx.hilt.navigation.compose.hiltViewModel<GoogleAuthClientHolder>().googleAuthClient
+                
+                // Pre-warm CredentialManager when screen loads (runs once)
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.Dispatchers.IO.let { dispatcher ->
+                        kotlinx.coroutines.withContext(dispatcher) {
+                            googleAuthClient.preWarm()
+                        }
+                    }
+                }
+                
+                TextButton(
+                    onClick = {
+                        isGoogleLoading = true
+                        scope.launch {
+                            val result = googleAuthClient.googleSignIn(context)
+                            isGoogleLoading = false
+                            when (result) {
+                                is com.relo.appie.util.Resource.Success -> {
+                                    result.data?.idToken?.let { token ->
+                                        viewModel.signInWithGoogleCredential(token)
+                                    }
+                                }
+                                is com.relo.appie.util.Resource.Error -> {
+                                    // Don't show toast for user cancellation
+                                    if (result.message != "Sign-in cancelled") {
+                                        android.widget.Toast.makeText(context, result.message, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                else -> { }
+                            }
+                        }
+                    },
+                    enabled = !isGoogleLoading
+                ) {
+                    if (isGoogleLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = BlueAccent,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (isGoogleLoading) "Signing in..." else "Continue with Google",
+                        color = if (isGoogleLoading) BlueAccent else TextGray
+                    )
+                }
+                
+                Spacer(modifier = Modifier.height(12.dp))
+                
+                // Forgot Password
+                TextButton(onClick = onNavigateToForgotPassword) {
+                    Text(
+                        "Forgotten password?",
+                        color = TextWhite,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                
+                Spacer(modifier = Modifier.height(24.dp))
+                
+                // Footer
+                Text(
+                    "Narsang Technologies",
+                    color = TextGray.copy(alpha = 0.5f),
+                    fontSize = 12.sp
+                )
+                
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
+}
+
+/**
+ * Dark themed text field
+ */
+@Composable
+fun DarkTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean = false,
+    passwordVisible: Boolean = false,
+    onPasswordToggle: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp)),
+        placeholder = {
+            Text(placeholder, color = TextGray)
+        },
+        trailingIcon = if (isPassword && onPasswordToggle != null) {
+            {
+                IconButton(onClick = onPasswordToggle) {
+                    Icon(
+                        imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = "Toggle password",
+                        tint = TextGray
+                    )
+                }
+            }
+        } else null,
+        visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = TextWhite,
+            unfocusedTextColor = TextWhite,
+            focusedContainerColor = DarkFieldBg,
+            unfocusedContainerColor = DarkFieldBg,
+            disabledContainerColor = DarkFieldBg,
+            focusedBorderColor = DarkFieldBorder,
+            unfocusedBorderColor = DarkFieldBorder,
+            cursorColor = TextWhite
+        ),
+        shape = RoundedCornerShape(12.dp)
+    )
 }

@@ -18,8 +18,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.relo.appie.domain.model.ProjectSummary
 
 /**
  * ProjectViewModel - Manages project operations
@@ -32,6 +36,8 @@ import javax.inject.Inject
 class ProjectViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
     private val expenseRepository: ExpenseRepository,
+    private val workerRepository: com.relo.appie.domain.repository.WorkerRepository,
+    private val chatRepository: com.relo.appie.domain.repository.ChatRepository,
     private val auth: FirebaseAuth
 ) : ViewModel() {
     
@@ -39,17 +45,25 @@ class ProjectViewModel @Inject constructor(
     private val _projectsState = MutableStateFlow<UiState<List<Project>>>(UiState.Loading)
     val projectsState: StateFlow<UiState<List<Project>>> = _projectsState.asStateFlow()
     
-    // Single Project State
-    private val _projectDetailState = MutableStateFlow<UiState<Project>>(UiState.Loading)
-    val projectDetailState: StateFlow<UiState<Project>> = _projectDetailState.asStateFlow()
+    // Unified Accounting State (Project + Expenses + Derived Totals)
+    private val _projectAccountingState = MutableStateFlow<UiState<ProjectWithAccounting>>(UiState.Loading)
+    val projectAccountingState: StateFlow<UiState<ProjectWithAccounting>> = _projectAccountingState.asStateFlow()
     
-    // Project Expenses State
-    private val _projectExpensesState = MutableStateFlow<UiState<List<Expense>>>(UiState.Loading)
-    val projectExpensesState: StateFlow<UiState<List<Expense>>> = _projectExpensesState.asStateFlow()
+    // Assigned Workers State
+    private val _assignedWorkersState = MutableStateFlow<UiState<List<com.relo.appie.domain.model.Worker>>>(UiState.Empty)
+    val assignedWorkersState: StateFlow<UiState<List<com.relo.appie.domain.model.Worker>>> = _assignedWorkersState.asStateFlow()
+    
+    // All Workers State (for selection)
+    private val _allWorkersState = MutableStateFlow<UiState<List<com.relo.appie.domain.model.Worker>>>(UiState.Loading)
+    val allWorkersState: StateFlow<UiState<List<com.relo.appie.domain.model.Worker>>> = _allWorkersState.asStateFlow()
     
     // Save Project State
     private val _saveProjectState = MutableStateFlow<UiState<String>>(UiState.Empty)
     val saveProjectState: StateFlow<UiState<String>> = _saveProjectState.asStateFlow()
+    
+    // Project Completion State
+    private val _projectCompletionState = MutableStateFlow<UiState<ProjectSummary>>(UiState.Empty)
+    val projectCompletionState: StateFlow<UiState<ProjectSummary>> = _projectCompletionState.asStateFlow()
     
     // Upload Progress
     private val _uploadProgress = MutableStateFlow(0)
@@ -62,7 +76,11 @@ class ProjectViewModel @Inject constructor(
     /**
      * Load all projects for current user
      */
-    fun loadProjects() {
+    /**
+     * Load all projects for current user
+     * @param silent If true, does not emit Loading state (useful for background refresh)
+     */
+    fun loadProjects(silent: Boolean = false) {
         viewModelScope.launch {
             try {
                 val userId = auth.currentUser?.uid
@@ -71,12 +89,16 @@ class ProjectViewModel @Inject constructor(
                     return@launch
                 }
                 
-                _projectsState.value = UiState.Loading
+                if (!silent) {
+                    _projectsState.value = UiState.Loading
+                }
                 
                 projectRepository.getAllProjects(userId).collect { resource ->
                     when (resource) {
                         is Resource.Loading -> {
-                            _projectsState.value = UiState.Loading
+                            if (!silent) {
+                                _projectsState.value = UiState.Loading
+                            }
                         }
                         is Resource.Success -> {
                             val projects = resource.data ?: emptyList()
@@ -87,6 +109,11 @@ class ProjectViewModel @Inject constructor(
                             }
                         }
                         is Resource.Error -> {
+                            // Only show error if we don't have data, or show via OneTimeEvent (not implemented here)
+                            // For now, if silent, we might swallow error or just log it, 
+                            // but let's update state to show error if we want user to know sync failed.
+                            // However, if we preserve optimistic UI, we might not want to replace it with Error.
+                            // Let's just update state as usual for now.
                             _projectsState.value = UiState.Error(
                                 resource.message ?: "Failed to load projects"
                             )
@@ -100,35 +127,54 @@ class ProjectViewModel @Inject constructor(
     }
     
     /**
-     * Load single project by ID
+     * Load project detail and expenses reactively
      */
-    fun loadProjectDetail(projectId: String) {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun loadProjectDetailWithAccounting(projectId: String) {
         viewModelScope.launch {
             try {
-                _projectDetailState.value = UiState.Loading
+                _projectAccountingState.value = UiState.Loading
                 
-                projectRepository.getProjectById(projectId).collect { resource ->
-                    when (resource) {
-                        is Resource.Loading -> {
-                            _projectDetailState.value = UiState.Loading
+                // Combine project detail and its expenses into a single reactive flow
+                combine(
+                    projectRepository.getProjectById(projectId),
+                    expenseRepository.getExpensesByProject(projectId)
+                ) { projectRes, expensesRes ->
+                    val project = (projectRes as? Resource.Success)?.data
+                    val expenses = (expensesRes as? Resource.Success)?.data ?: emptyList()
+                    
+                    if (project != null) {
+                        // Trigger workers loading in background
+                        if (project.assignedWorkerIds.isNotEmpty()) {
+                            loadAssignedWorkers(project.assignedWorkerIds)
+                        } else {
+                            _assignedWorkersState.value = UiState.Empty
                         }
-                        is Resource.Success -> {
-                            val project = resource.data
-                            _projectDetailState.value = if (project != null) {
-                                UiState.Success(project)
-                            } else {
-                                UiState.Error("Project not found")
-                            }
-                        }
-                        is Resource.Error -> {
-                            _projectDetailState.value = UiState.Error(
-                                resource.message ?: "Failed to load project"
+                        
+                        // Calculate derived totals
+                        val totalExpenses = expenses.sumOf { it.amount }
+                        val remainingBudget = project.estimatedBudget - totalExpenses
+                        
+                        UiState.Success(
+                            ProjectWithAccounting(
+                                project = project,
+                                expenses = expenses,
+                                totalExpenses = totalExpenses,
+                                remainingBudget = remainingBudget
                             )
-                        }
+                        )
+                    } else if (projectRes is Resource.Error) {
+                        UiState.Error(projectRes.message ?: "Failed to load project")
+                    } else if (projectRes is Resource.Loading) {
+                        UiState.Loading
+                    } else {
+                        UiState.Error("Project not found")
                     }
+                }.collect { state ->
+                    _projectAccountingState.value = state
                 }
             } catch (e: Exception) {
-                _projectDetailState.value = UiState.Error(e.message ?: "Unknown error")
+                _projectAccountingState.value = UiState.Error(e.message ?: "Unknown error")
             }
         }
     }
@@ -146,7 +192,7 @@ class ProjectViewModel @Inject constructor(
         estimatedBudget: Double,
         contractAmount: Double,
         description: String,
-        photoUris: List<Uri>
+        @Suppress("UNUSED_PARAMETER") photoUris: List<Uri>
     ) {
         viewModelScope.launch {
             try {
@@ -167,9 +213,7 @@ class ProjectViewModel @Inject constructor(
                 //     return@launch
                 // }
                 
-                _saveProjectState.value = UiState.Loading
-                
-                // Create project with empty photos first
+                // Create project with basic data
                 val project = Project(
                     userId = userId,
                     projectName = projectName,
@@ -182,24 +226,34 @@ class ProjectViewModel @Inject constructor(
                     description = description,
                     status = ProjectStatus.PLANNING,
                     progress = 0,
-                    photos = emptyList() // Will be added after upload
+                    photos = emptyList()
+                )
+
+                // Optimistic UI Update: Create a temporary project object to show in the list immediately
+                val tempProject = project.copy(
+                    projectId = "temp_${System.currentTimeMillis()}",
+                    projectName = "$projectName (Saving...)"
                 )
                 
+                val currentList = (_projectsState.value as? UiState.Success)?.data ?: emptyList()
+                _projectsState.value = UiState.Success(currentList + tempProject)
+
                 // Save project and get ID
                 projectRepository.addProject(project).collect { resource ->
                     when (resource) {
                         is Resource.Loading -> {
-                            // Keep loading state
+                            _saveProjectState.value = UiState.Loading
                         }
                         is Resource.Success -> {
                             val savedProject = resource.data
                             if (savedProject != null) {
                                 _saveProjectState.value = UiState.Success(savedProject.projectId)
-                                // Refresh project list
-                                loadProjects()
+                                // Listener in loadProjects() will pick up the real project and remove the temp one
                             }
                         }
                         is Resource.Error -> {
+                            // Rollback optimistic update
+                            _projectsState.value = UiState.Success(currentList)
                             _saveProjectState.value = UiState.Error(
                                 resource.message ?: "Failed to create project"
                             )
@@ -232,8 +286,7 @@ class ProjectViewModel @Inject constructor(
                         }
                         is Resource.Success -> {
                             _saveProjectState.value = UiState.Success(project.projectId)
-                            loadProjects()
-                            loadProjectDetail(project.projectId)
+                            // Real-time listener will update lists and details automatically
                         }
                         is Resource.Error -> {
                             _saveProjectState.value = UiState.Error(
@@ -257,7 +310,7 @@ class ProjectViewModel @Inject constructor(
                 projectRepository.deleteProject(projectId).collect { resource ->
                     when (resource) {
                         is Resource.Success -> {
-                            loadProjects()
+                            // Real-time listener handles UI update
                         }
                         is Resource.Error -> {
                             // Handle error
@@ -280,8 +333,7 @@ class ProjectViewModel @Inject constructor(
                 projectRepository.updateProjectStatus(projectId, status).collect { resource ->
                     when (resource) {
                         is Resource.Success -> {
-                            loadProjects()
-                            loadProjectDetail(projectId)
+                            // Real-time listener handles UI update
                         }
                         else -> {}
                     }
@@ -300,36 +352,211 @@ class ProjectViewModel @Inject constructor(
     }
     
     /**
-     * Load expenses for a specific project
+     * Complete a project and generate summary
      */
-    fun loadProjectExpenses(projectId: String) {
+    fun completeProject(projectId: String) {
         viewModelScope.launch {
             try {
-                _projectExpensesState.value = UiState.Loading
+                _projectCompletionState.value = UiState.Loading
                 
-                expenseRepository.getExpensesByProject(projectId).collect { resource ->
+                // Get current accounting state
+                val accountingState = _projectAccountingState.value
+                if (accountingState !is UiState.Success) {
+                    _projectCompletionState.value = UiState.Error("Project data not loaded")
+                    return@launch
+                }
+                
+                val data = accountingState.data
+                val project = data.project
+                val expenses = data.expenses
+                
+                // Calculate companion wages
+                val companionWages = expenses
+                    .filter { it.category == com.relo.appie.domain.model.ExpenseCategory.WORKER_WAGES }
+                    .sumOf { it.amount }
+                
+                // Calculate material costs
+                val materialCosts = data.totalExpenses - companionWages
+                
+                // Calculate profit/loss
+                val profitOrLoss = project.estimatedBudget - data.totalExpenses
+                
+                // Calculate duration
+                val startDate = project.createdAt ?: com.google.firebase.Timestamp.now()
+                val endDate = com.google.firebase.Timestamp.now()
+                val durationMs = endDate.toDate().time - startDate.toDate().time
+                val durationDays = (durationMs / (1000 * 60 * 60 * 24)).toInt()
+                val durationText = when {
+                    durationDays == 0 -> "Today"
+                    durationDays == 1 -> "1 day"
+                    durationDays < 30 -> "$durationDays days"
+                    else -> "${durationDays / 30} months, ${durationDays % 30} days"
+                }
+                
+                val dateFormat = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+                
+                val summary = ProjectSummary(
+                    projectId = projectId,
+                    projectName = project.projectName,
+                    estimatedBudget = project.estimatedBudget,
+                    totalExpenses = data.totalExpenses,
+                    companionWages = companionWages,
+                    materialCosts = materialCosts,
+                    profitOrLoss = kotlin.math.abs(profitOrLoss),
+                    isProfit = profitOrLoss >= 0,
+                    startDate = dateFormat.format(startDate.toDate()),
+                    endDate = dateFormat.format(endDate.toDate()),
+                    duration = durationText
+                )
+                
+                // Update project status to COMPLETED
+                projectRepository.updateProjectStatus(projectId, ProjectStatus.COMPLETED).collect { resource ->
                     when (resource) {
-                        is Resource.Loading -> {
-                            _projectExpensesState.value = UiState.Loading
-                        }
                         is Resource.Success -> {
-                            val expenses = resource.data ?: emptyList()
-                            _projectExpensesState.value = if (expenses.isEmpty()) {
-                                UiState.Empty
-                            } else {
-                                UiState.Success(expenses)
-                            }
+                            _projectCompletionState.value = UiState.Success(summary)
                         }
                         is Resource.Error -> {
-                            _projectExpensesState.value = UiState.Error(
-                                resource.message ?: "Failed to load expenses"
-                            )
+                            _projectCompletionState.value = UiState.Error(resource.message ?: "Failed to complete project")
                         }
+                        else -> {}
+                    }
+                }
+                
+            } catch (e: Exception) {
+                _projectCompletionState.value = UiState.Error(e.message ?: "Failed to complete project")
+            }
+        }
+    }
+    
+    /**
+     * Reset completion state
+     */
+    fun resetCompletionState() {
+        _projectCompletionState.value = UiState.Empty
+    }
+    
+    /**
+     * Load details for all assigned workers
+     */
+    private fun loadAssignedWorkers(workerIds: List<String>) {
+        viewModelScope.launch {
+            try {
+                if (workerIds.isEmpty()) {
+                    _assignedWorkersState.value = UiState.Empty
+                    return@launch
+                }
+                
+                _assignedWorkersState.value = UiState.Loading
+                
+                // Combine real-time flows for each assigned worker
+                val workerFlows = workerIds.map { workerRepository.getWorkerById(it) }
+                
+                kotlinx.coroutines.flow.combine(workerFlows) { resources ->
+                    val workers = resources.mapNotNull { (it as? Resource.Success)?.data }
+                    if (workers.isEmpty()) UiState.Empty else UiState.Success(workers)
+                }.collect { state ->
+                    _assignedWorkersState.value = state
+                }
+            } catch (e: Exception) {
+                _assignedWorkersState.value = UiState.Error(e.message ?: "Failed to load assigned workers")
+            }
+        }
+    }
+    
+    /**
+     * Load all workers for the user (to show in assignment dialog)
+     */
+    fun loadAllWorkers() {
+        viewModelScope.launch {
+            try {
+                val userId = auth.currentUser?.uid ?: return@launch
+                _allWorkersState.value = UiState.Loading
+                workerRepository.getAllWorkers(userId).collect { resource ->
+                    when (resource) {
+                        is Resource.Success -> {
+                            val data = resource.data ?: emptyList()
+                            _allWorkersState.value = if (data.isEmpty()) UiState.Empty else UiState.Success(data)
+                        }
+                        is Resource.Error -> _allWorkersState.value = UiState.Error(resource.message ?: "Error")
+                        else -> {}
                     }
                 }
             } catch (e: Exception) {
-                _projectExpensesState.value = UiState.Error(e.message ?: "Unknown error")
+                _allWorkersState.value = UiState.Error(e.message ?: "Error")
+            }
+        }
+    }
+    
+    /**
+     * Assign a companion to a project (SCALABLE)
+     * 
+     * Uses new members subcollection for unlimited members per project.
+     * Also maintains legacy assignedWorkerIds array for backward compatibility.
+     */
+    fun assignWorkerToProject(project: Project, workerId: String) {
+        if (project.assignedWorkerIds.contains(workerId)) return
+        
+        viewModelScope.launch {
+            try {
+                // Get worker name for the member record
+                val workerName = (_assignedWorkersState.value as? UiState.Success)
+                    ?.data?.find { it.workerId == workerId }?.name ?: ""
+                
+                // Add to scalable members subcollection
+                chatRepository.addProjectMember(project.projectId, workerId, workerName)
+                    .onSuccess {
+                        android.util.Log.d("ProjectViewModel", "Added member $workerId to project ${project.projectId}")
+                    }
+                    .onFailure { e ->
+                        android.util.Log.e("ProjectViewModel", "Failed to add member: ${e.message}")
+                    }
+                
+                // Also update the project document (triggers real-time update)
+                val updatedProject = project.copy(
+                    assignedWorkerIds = project.assignedWorkerIds + workerId
+                )
+                updateProject(updatedProject)
+                
+            } catch (e: Exception) {
+                android.util.Log.e("ProjectViewModel", "Failed to assign worker: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Unassign a companion from a project
+     */
+    fun unassignWorkerFromProject(project: Project, workerId: String) {
+        viewModelScope.launch {
+            try {
+                // Remove from scalable members subcollection
+                chatRepository.removeProjectMember(project.projectId, workerId)
+                    .onSuccess {
+                        android.util.Log.d("ProjectViewModel", "Removed member $workerId from project ${project.projectId}")
+                    }
+                    .onFailure { e ->
+                        android.util.Log.e("ProjectViewModel", "Failed to remove member: ${e.message}")
+                    }
+                
+                // Also update the project document
+                val updatedProject = project.copy(
+                    assignedWorkerIds = project.assignedWorkerIds - workerId
+                )
+                updateProject(updatedProject)
+                
+            } catch (e: Exception) {
+                android.util.Log.e("ProjectViewModel", "Failed to unassign worker: ${e.message}")
             }
         }
     }
 }
+
+/**
+ * Encapsulates project data with real-time accounting totals
+ */
+data class ProjectWithAccounting(
+    val project: Project,
+    val expenses: List<Expense>,
+    val totalExpenses: Double,
+    val remainingBudget: Double
+)

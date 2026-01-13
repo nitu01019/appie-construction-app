@@ -13,9 +13,12 @@ import com.relo.appie.presentation.components.ScrollableForm
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun SettingsScreen(
     onNavigateToProfile: () -> Unit,
+    onNavigateToPrivacyPolicy: () -> Unit = {},
+    onNavigateToAccountDeletion: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onLogout: () -> Unit,
     authViewModel: AuthViewModel = hiltViewModel()
@@ -92,6 +95,92 @@ fun SettingsScreen(
                 }
             }
             
+            // Legal & Privacy Section
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            Text(
+                text = "Legal & Privacy",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onNavigateToPrivacyPolicy
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row {
+                        Icon(Icons.Default.Policy, null)
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text("Privacy Policy")
+                    }
+                    Icon(Icons.Default.KeyboardArrowRight, null)
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { /* TODO: Navigate to Terms */ }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row {
+                        Icon(Icons.Default.Description, null)
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text("Terms of Service")
+                    }
+                    Icon(Icons.Default.KeyboardArrowRight, null)
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(24.dp))
+            
+            // Danger Zone - Account Deletion
+            Text(
+                text = "Danger Zone",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onNavigateToAccountDeletion,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row {
+                        Icon(Icons.Default.DeleteForever, null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text("Delete Account", color = MaterialTheme.colorScheme.error)
+                    }
+                    Icon(Icons.Default.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(24.dp))
+            
             // Logout
             Button(
                 onClick = { showLogoutDialog = true },
@@ -104,6 +193,16 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Logout")
             }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            // App Version
+            Text(
+                text = "Version 1.0.0",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            )
             
             Spacer(modifier = Modifier.height(32.dp))
         }

@@ -1,7 +1,17 @@
 {
-  "status": "init",
+  "status": "commited",
+  "type": "frontend",
   "scope": "codebase",
-  "type": "backend",
-  "localEndpoint": "http://localhost:8080/",
-  "serverPort": 59299
+  "localEndpoint": "http://localhost:8080",
+  "executionArgs": {
+    "projectName": "appie",
+    "projectPath": "/Users/nitishbhardwaj/Desktop/appie",
+    "testIds": [
+      "TC008"
+    ],
+    "additionalInstruction": "Verify that ChatListViewModel correctly calls WorkerRepository.getAllWorkers() and updates its UI state. The user is seeing an empty list, so we need to verify the data flow from Repository to ViewModel.",
+    "envs": {
+      "API_KEY": "sk-user-RiBB5uxIcK7DY5TvUJfJp7up9DoNIEm-jhIB7O8WoJA4AgVCMPcpl05B7vpTJ0SauIlFmIinv3nbe2Dn7uCj5okPj48qL0g6YdkXZG8P25PiuZmwpS9G_wTuZQf_BBkW39o"
+    }
+  }
 }

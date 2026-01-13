@@ -25,11 +25,35 @@
 -keep class javax.inject.** { *; }
 -keep class * extends dagger.hilt.android.internal.managers.ComponentSupplier { *; }
 -keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper { *; }
+
+# Keep Hilt-generated components
+-keep class **_HiltModules* { *; }
+-keep class **_Factory { *; }
+-keep class **_MembersInjector { *; }
+-keep class **_Impl { *; }
+-keep class **Hilt_* { *; }
+
+# Keep Application class
+-keep class com.relo.appie.ConstructionManagerApp { *; }
+
+# Keep all ViewModels
+-keep class * extends androidx.lifecycle.ViewModel { *; }
+-keep class com.relo.appie.presentation.ui.** { *; }
+
+# Keep all Hilt entry points
+-keep @dagger.hilt.android.HiltAndroidApp class * { *; }
+-keep @dagger.hilt.android.AndroidEntryPoint class * { *; }
+-keep @dagger.hilt.InstallIn class * { *; }
+-keep @dagger.Module class * { *; }
+-keep @dagger.Provides class * { *; }
+
 -keepclassmembers,allowobfuscation class * {
     @dagger.* <fields>;
     @dagger.* <methods>;
     @javax.inject.* <fields>;
     @javax.inject.* <methods>;
+    @dagger.hilt.* <fields>;
+    @dagger.hilt.* <methods>;
 }
 
 # === RETROFIT ===

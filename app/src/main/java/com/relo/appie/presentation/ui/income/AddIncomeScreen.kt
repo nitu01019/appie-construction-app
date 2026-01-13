@@ -20,6 +20,16 @@ import com.relo.appie.domain.model.PaymentMethod
 import com.relo.appie.domain.model.UiState
 import java.text.SimpleDateFormat
 import java.util.*
+import android.speech.tts.TextToSpeech
+import androidx.compose.ui.platform.LocalContext
+import java.util.Locale
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import com.relo.appie.util.VoiceRecognitionHelper
+import com.relo.appie.util.VoiceCommand
 
 /**
  * AddIncomeScreen - Record income/payment
@@ -45,9 +55,52 @@ fun AddIncomeScreen(
     var showSourceMenu by remember { mutableStateOf(false) }
     var showPaymentMethodMenu by remember { mutableStateOf(false) }
     
-    val galleryLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri -> uri?.let { proofUri = it } }
+    // Voice: context + TTS default to Hindi/Hinglish, fallback to en-IN
+    val context = LocalContext.current
+    val tts = remember { mutableStateOf<TextToSpeech?>(null) }
+    LaunchedEffect(context) {
+        tts.value = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val hi = Locale("hi", "IN")
+                val res = tts.value?.isLanguageAvailable(hi)
+                if (res == TextToSpeech.LANG_AVAILABLE || res == TextToSpeech.LANG_COUNTRY_AVAILABLE) {
+                    tts.value?.language = hi
+                } else {
+                    tts.value?.language = Locale("en", "IN")
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { tts.value?.shutdown() } }
+
+    fun speakIncomeSummary(name: String, amountText: String) {
+        val amt = amountText.toDoubleOrNull()
+        val pretty = if (amt != null) String.format(Locale.US, "%.2f rupees", amt) else amountText
+        val phrase = "Income source: $name. Amount: $pretty."
+        tts.value?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "income_summary")
+    }
+
+    var listening by remember { mutableStateOf(false) }
+    val voiceHelper = remember {
+        VoiceRecognitionHelper(
+            context = context,
+            onResult = { cmd ->
+                when (cmd) {
+                    is VoiceCommand.AddIncome -> {
+                        amount = String.format(Locale.US, "%.0f", cmd.amount)
+                        if (!cmd.description.isNullOrBlank()) description = cmd.description
+                        speakIncomeSummary(getSourceDisplayName(source), amount)
+                    }
+                    else -> {}
+                }
+            },
+            onError = { /* TODO show snackbar if needed */ },
+            onListening = { listening = it }
+        )
+    }
+    
+    // val galleryLauncher = rememberLauncherForActivityResult(...) // Unused
+    // val galleryLauncher = rememberLauncherForActivityResult(...) // Unused
     
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
@@ -128,16 +181,44 @@ fun AddIncomeScreen(
             }
             
             // Amount *
-            OutlinedTextField(
-                value = amount,
-                onValueChange = { amount = it },
-                label = { Text("Amount (₹) *") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Text("₹", style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount (₹) *") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    leadingIcon = {
+                        Text("₹", style = MaterialTheme.typography.titleMedium)
+                    }
+                )
+                // Press-and-hold mic for voice
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .pointerInput(listening) {
+                            detectTapGestures(
+                                onPress = {
+                                    try {
+                                        voiceHelper.startListening()
+                                        tryAwaitRelease()
+                                    } finally {
+                                        voiceHelper.stopListening()
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    Icon(
+                        if (listening) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = "Hold to Speak",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
-            )
+                IconButton(onClick = { speakIncomeSummary(getSourceDisplayName(source), amount) }, enabled = amount.isNotBlank() || description.isNotBlank()) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = "Speak Summary")
+                }
+            }
             
             // Client Name
             OutlinedTextField(
@@ -195,6 +276,17 @@ fun AddIncomeScreen(
                 }
             )
             
+            // Voice Help
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("You can speak:", style = MaterialTheme.typography.labelLarge)
+                    Text("• 'Received 2 lakh from client'", style = MaterialTheme.typography.bodySmall)
+                    Text("• 'Aaj 50,000 income'", style = MaterialTheme.typography.bodySmall)
+                    Text("• 'Earned 1.5 crores from contract'", style = MaterialTheme.typography.bodySmall)
+                    Text("Amounts like crore/lakh are understood.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             // Description
             OutlinedTextField(
                 value = description,

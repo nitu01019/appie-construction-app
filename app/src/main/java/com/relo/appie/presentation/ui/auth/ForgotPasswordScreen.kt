@@ -14,13 +14,24 @@ import com.relo.appie.presentation.components.StandardScreenScaffold
 import com.relo.appie.presentation.components.ScrollableForm
 import com.relo.appie.presentation.components.SubmitButton
 
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.relo.appie.domain.model.UiState
+
 @Composable
 fun ForgotPasswordScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    viewModel: AuthViewModel = hiltViewModel()
 ) {
     var email by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var showSuccess by remember { mutableStateOf(false) }
+    val resetState by viewModel.resetPasswordState.collectAsStateWithLifecycle()
+    
+    // Handle state changes
+    LaunchedEffect(resetState) {
+        if (resetState is UiState.Success && (resetState as UiState.Success<Boolean>).data) {
+            // Success handled by UI below
+        }
+    }
     
     StandardScreenScaffold(
         title = "Reset Password",
@@ -45,11 +56,13 @@ fun ForgotPasswordScreen(
             
             Spacer(modifier = Modifier.height(16.dp))
             
-            if (showSuccess) {
+            // Success Message
+            if (resetState is UiState.Success) {
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Reset link sent! Check your email.",
@@ -59,13 +72,31 @@ fun ForgotPasswordScreen(
                 }
             }
             
+            // Error Message
+            if (resetState is UiState.Error) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = (resetState as UiState.Error).message,
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Email") },
                 leadingIcon = { Icon(Icons.Default.Email, null) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !isLoading,
+                enabled = resetState !is UiState.Loading,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
@@ -78,13 +109,11 @@ fun ForgotPasswordScreen(
             SubmitButton(
                 text = "Send Reset Link",
                 onClick = {
-                    isLoading = true
-                    // TODO: Implement password reset
-                    showSuccess = true
-                    isLoading = false
+                    viewModel.resetPasswordResetState()
+                    viewModel.sendPasswordResetEmail(email)
                 },
-                enabled = email.isNotBlank(),
-                isLoading = isLoading
+                enabled = email.isNotBlank() && resetState !is UiState.Loading,
+                isLoading = resetState is UiState.Loading
             )
             
             Spacer(modifier = Modifier.height(32.dp))

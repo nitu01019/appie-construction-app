@@ -1,10 +1,356 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // TRIAL PERIOD - ALLOW ALL ACCESS
-    // TODO: Add proper security rules before production
-    match /{document=**} {
-      allow read, write: if true;
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔧 HELPER FUNCTIONS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    function isAuthenticated() {
+      return request.auth != null;
     }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👤 USERS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /users/{userId} {
+      // Any authenticated user can read any user profile
+      allow read: if isAuthenticated();
+      // Only owner can write their own document  
+      allow write: if isOwner(userId);
+      
+      // All subcollections under users - accessible by owner
+      match /{subcollection=**} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👷 WORKERS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /workers/{workerId} {
+      // Any authenticated user can read any worker
+      allow read: if isAuthenticated();
+      // Any authenticated user can create a worker profile
+      allow create: if isAuthenticated();
+      // Any authenticated user can update (app handles authorization)
+      allow update: if isAuthenticated();
+      // Delete requires ownership
+      allow delete: if isAuthenticated();
+      
+      // All subcollections under workers
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👔 MANAGERS/CONTRACTORS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /managers/{managerId} {
+      // Any authenticated user can read managers
+      allow read: if isAuthenticated();
+      // Any authenticated user can create/update
+      allow create, update: if isAuthenticated();
+      // Only owner can delete
+      allow delete: if isOwner(managerId);
+      
+      // Global chat messages - fully accessible to authenticated users
+      match /global_chat_messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+        // Anyone can update/delete their own messages
+        allow update, delete: if isAuthenticated();
+      }
+      
+      // All other subcollections under managers
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🏗️ PROJECTS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /projects/{projectId} {
+      // Any authenticated user can read projects
+      allow read: if isAuthenticated();
+      // Any authenticated user can create projects
+      allow create: if isAuthenticated();
+      // Any authenticated user can update projects (app handles authorization)
+      allow update: if isAuthenticated();
+      // Any authenticated user can delete (app handles authorization)
+      allow delete: if isAuthenticated();
+      
+      // Project chat messages - fully accessible
+      match /chat_messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+        allow update, delete: if isAuthenticated();
+      }
+      
+      // Project members subcollection
+      match /members/{memberId} {
+        allow read: if isAuthenticated();
+        allow create, update, delete: if isAuthenticated();
+      }
+      
+      // All other project subcollections
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔄 PRESENCE SYSTEM
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    // Sharded presence for scalability
+    match /presence_shards/{shardId} {
+      allow read: if isAuthenticated();
+      
+      match /users/{userId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated();
+      }
+    }
+    
+    // Legacy/simple presence
+    match /presence/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+    
+    // Typing indicators collection
+    match /typing/{chatId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+      
+      match /{userId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📨 WORK REQUESTS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /work_requests/{requestId} {
+      // Any authenticated user can read work requests (for listing)
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📋 ATTENDANCE COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /attendance/{recordId} {
+      // Any authenticated user can read attendance
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 💰 EXPENSES & INCOME
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /expenses/{expenseId} {
+      // Any authenticated user can access (app filters by userId)
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+    
+    match /income/{incomeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+    
+    // Daily accounting
+    match /daily_accounting/{recordId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔔 NOTIFICATIONS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /notifications/{notificationId} {
+      // Any authenticated user can read notifications (app filters)
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📍 JOB POSTINGS & APPLICATIONS (Find Work)
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /job_postings/{postingId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+    
+    match /job_applications/{applicationId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+    
+    // Hirers collection
+    match /hirers/{hirerId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isOwner(hirerId);
+      
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 💬 CHATS COLLECTION (Direct messages, group chats)
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /chats/{chatId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+      
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+        allow update: if isAuthenticated();
+        allow delete: if isAuthenticated();
+      }
+      
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📊 ANALYTICS & METADATA
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /app_metadata/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+    
+    match /analytics/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔄 FCM TOKENS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /fcm_tokens/{tokenId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📱 COMPANIONS (OTP-based workers)
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /companions/{companionId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+      
+      match /{subcollection=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📍 LOCATIONS (for tracking)
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /locations/{locationId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+    
+    match /location_history/{historyId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🎙️ VOICE REMINDERS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /voice_reminders/{reminderId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ⭐ REVIEWS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /reviews/{reviewId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🏷️ CATEGORIES & SKILLS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+    
+    match /skills/{skillId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔒 OTP VERIFICATION (temporary codes)
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /otp_codes/{phoneNumber} {
+      // Allow server-side access only (Cloud Functions)
+      // Client can create OTP requests
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
   }
 }

@@ -1,26 +1,38 @@
 package com.relo.appie.presentation.ui.project
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+// import removed: LocalContext not used
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.UiState
-import com.relo.appie.presentation.components.ProjectListShimmer
 
 /**
  * ProjectListScreen - Display all projects
@@ -35,105 +47,228 @@ fun ProjectListScreen(
     onNavigateToDetail: (String) -> Unit,
     onNavigateToAdd: () -> Unit,
     onNavigateBack: () -> Unit,
+    onNavigateToVoiceProject: () -> Unit = {},
     viewModel: ProjectViewModel = hiltViewModel()
 ) {
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     
+    // Animation for FABs
+    val infiniteTransition = rememberInfiniteTransition(label = "fab_glow")
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scale"
+    )
+    
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Projects") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.loadProjects() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+            containerColor = Color.White,
+            topBar = {
+                TopAppBar(
+                    title = { 
+                        Text(
+                            "Projects",
+                            color = Color(0xFF292e1e),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp
+                        ) 
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                Icons.Default.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color(0xFF292e1e)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.loadProjects() }) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Refresh",
+                                tint = Color(0xFF7f0799)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.White
+                    )
+                )
+            },
+        floatingActionButton = {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Voice Project FAB with FIRE SPARKLE animation
+                Box(contentAlignment = Alignment.Center) {
+                    // Outer animated ring 1
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .scale(scale)
+                            .border(
+                                width = 3.dp,
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(
+                                        Color(0xFF7f0799),
+                                        Color(0xFF9649cb),
+                                        Color(0xFFafbbf2),
+                                        Color(0xFF7f0799)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                    )
+                    
+                    // Actual FAB
+                    FloatingActionButton(
+                        onClick = onNavigateToVoiceProject,
+                        containerColor = Color(0xFF7f0799),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .shadow(16.dp, CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = "Voice Project",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
                     }
                 }
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNavigateToAdd,
-                containerColor = MaterialTheme.colorScheme.primary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Project")
+                
+                // Add Project FAB with FIRE SPARKLE animation
+                Box(contentAlignment = Alignment.Center) {
+                    // Outer animated ring 2
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .scale(scale)
+                            .border(
+                                width = 3.dp,
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(
+                                        Color(0xFF9649cb),
+                                        Color(0xFFafbbf2),
+                                        Color(0xFFd3fff3),
+                                        Color(0xFF9649cb)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                    )
+                    
+                    // Actual FAB
+                    FloatingActionButton(
+                        onClick = onNavigateToAdd,
+                        containerColor = Color(0xFF9649cb),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .shadow(16.dp, CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Add Project",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
             }
         }
     ) { paddingValues ->
-        when (projectsState) {
-            is UiState.Loading -> {
-                // Shimmer loading - partial pre-rendering
-                ProjectListShimmer(count = 4)
-            }
-            is UiState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            // Disclaimer
+            Text(
+                text = "If your project is not visible, try refreshing using the button above.",
+                fontSize = 13.sp,
+                color = Color(0xFF292e1e).copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+
+            when (projectsState) {
+                is UiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = (projectsState as UiState.Error).message,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Button(onClick = { viewModel.loadProjects() }) {
-                            Text("Retry")
+                        CircularProgressIndicator(color = Color(0xFF7f0799))
+                    }
+                }
+                is UiState.Error -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Text(
+                                text = (projectsState as UiState.Error).message,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Button(onClick = { viewModel.loadProjects() }) {
+                                Text("Retry")
+                            }
                         }
                     }
                 }
-            }
-            is UiState.Empty -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                is UiState.Empty -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Default.Build,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            "No projects yet",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Button(onClick = onNavigateToAdd) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Add First Project")
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Build,
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = Color(0xFF9649cb)
+                            )
+                            Text(
+                                "No projects yet",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF292e1e)
+                            )
+                            Button(onClick = onNavigateToAdd) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Add First Project")
+                            }
                         }
                     }
                 }
-            }
-            is UiState.Success -> {
-                val projects = (projectsState as UiState.Success).data
-                
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(projects) { project ->
-                        ProjectCard(
-                            project = project,
-                            onClick = { onNavigateToDetail(project.projectId) }
-                        )
+                is UiState.Success -> {
+                    val projects = (projectsState as UiState.Success).data
+                    
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        items(projects) { project ->
+                            ProjectCard(
+                                project = project,
+                                onClick = { onNavigateToDetail(project.projectId) }
+                            )
+                        }
                     }
                 }
             }
@@ -146,15 +281,24 @@ fun ProjectCard(
     project: Project,
     onClick: () -> Unit
 ) {
+    
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(24.dp))
             .clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        border = BorderStroke(2.dp, Color(0xFF9649cb).copy(alpha = 0.2f))
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             // Project Photo
             if (project.photos.isNotEmpty()) {
@@ -170,34 +314,51 @@ fun ProjectCard(
                     )
                 }
             } else {
-                Card(
-                    modifier = Modifier.size(80.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.Build,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                // Animated icon container
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF7f0799).copy(alpha = 0.2f),
+                                    Color(0xFF9649cb).copy(alpha = 0.2f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(20.dp)
                         )
-                    }
+                        .border(
+                            width = 2.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF7f0799),
+                                    Color(0xFF9649cb)
+                                )
+                            ),
+                            shape = RoundedCornerShape(20.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Construction,
+                        contentDescription = null,
+                        modifier = Modifier.size(44.dp),
+                        tint = Color(0xFF7f0799)
+                    )
                 }
             }
             
             // Project Details
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = project.projectName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = project.projectName.replaceFirstChar { it.uppercase() },
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF292e1e),
+                    lineHeight = 26.sp
                 )
                 
                 if (project.location.isNotBlank()) {

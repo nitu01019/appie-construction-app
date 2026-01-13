@@ -17,4 +17,26 @@ interface WorkerRepository {
     suspend fun generateOtp(workerId: String): Flow<Resource<String>>
     suspend fun verifyOtp(phone: String, otp: String): Flow<Resource<Worker>>
     suspend fun getWorkerByPhone(phone: String): Flow<Resource<Worker>>
+    
+    /**
+     * Send OTP to phone - validates phone exists first, then generates & stores OTP
+     * Returns OtpResult with status: OTP_SENT, INVALID_COMPANION, RATE_LIMITED, DELIVERY_FAILED
+     */
+    suspend fun sendOtpToPhone(phone: String): Flow<Resource<OtpResult>>
+}
+
+/**
+ * OTP Result for reliable OTP delivery feedback
+ */
+data class OtpResult(
+    val status: OtpStatus,
+    val message: String,
+    val expiresInSeconds: Int = 300 // 5 minutes default
+)
+
+enum class OtpStatus {
+    OTP_SENT,
+    INVALID_COMPANION,
+    RATE_LIMITED,
+    DELIVERY_FAILED
 }

@@ -7,7 +7,9 @@ import com.relo.appie.domain.model.Attendance
 import com.relo.appie.domain.model.AttendanceStatus
 import com.relo.appie.domain.repository.AttendanceRepository
 import com.relo.appie.util.Resource
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import java.util.Calendar
@@ -26,64 +28,74 @@ class AttendanceRepositoryImpl @Inject constructor(
 
     private val attendanceCollection = "attendance"
 
-    override fun getAllAttendance(userId: String): Flow<Resource<List<Attendance>>> = flow {
-        emit(Resource.Loading())
+    override fun getAllAttendance(userId: String): Flow<Resource<List<Attendance>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            val snapshot = firestore.collection(attendanceCollection)
-                .whereEqualTo("userId", userId)
-                .orderBy("date", Query.Direction.DESCENDING)
-                .get()
-                .await()
-
-            val attendanceList = snapshot.documents.mapNotNull { 
-                it.toObject(Attendance::class.java) 
+        val registration = firestore.collection(attendanceCollection)
+            .whereEqualTo("userId", userId)
+            // Removed orderBy to avoid composite index requirement
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val attendanceList = snapshot.documents.mapNotNull { 
+                        it.toObject(Attendance::class.java) 
+                    }.sortedByDescending { it.date?.seconds ?: 0 }
+                    trySend(Resource.Success(attendanceList))
+                }
             }
             
-            emit(Resource.Success(attendanceList))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to load attendance"))
-        }
+        awaitClose { registration.remove() }
     }
 
-    override fun getAttendanceByWorker(workerId: String): Flow<Resource<List<Attendance>>> = flow {
-        emit(Resource.Loading())
+    override fun getAttendanceByWorker(workerId: String): Flow<Resource<List<Attendance>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            val snapshot = firestore.collection(attendanceCollection)
-                .whereEqualTo("workerId", workerId)
-                .orderBy("date", Query.Direction.DESCENDING)
-                .get()
-                .await()
-
-            val attendanceList = snapshot.documents.mapNotNull { 
-                it.toObject(Attendance::class.java) 
+        val registration = firestore.collection(attendanceCollection)
+            .whereEqualTo("workerId", workerId)
+            // Removed orderBy to avoid composite index requirement
+            // Sorting done client-side
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val attendanceList = snapshot.documents.mapNotNull { 
+                        it.toObject(Attendance::class.java) 
+                    }.sortedByDescending { it.date?.seconds ?: 0 }
+                    trySend(Resource.Success(attendanceList))
+                }
             }
             
-            emit(Resource.Success(attendanceList))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to load worker attendance"))
-        }
+        awaitClose { registration.remove() }
     }
 
-    override fun getAttendanceByProject(projectId: String): Flow<Resource<List<Attendance>>> = flow {
-        emit(Resource.Loading())
+    override fun getAttendanceByProject(projectId: String): Flow<Resource<List<Attendance>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            val snapshot = firestore.collection(attendanceCollection)
-                .whereEqualTo("projectId", projectId)
-                .orderBy("date", Query.Direction.DESCENDING)
-                .get()
-                .await()
-
-            val attendanceList = snapshot.documents.mapNotNull { 
-                it.toObject(Attendance::class.java) 
+        val registration = firestore.collection(attendanceCollection)
+            .whereEqualTo("projectId", projectId)
+            // Removed orderBy to avoid composite index requirement
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val attendanceList = snapshot.documents.mapNotNull { 
+                        it.toObject(Attendance::class.java) 
+                    }.sortedByDescending { it.date?.seconds ?: 0 }
+                    trySend(Resource.Success(attendanceList))
+                }
             }
             
-            emit(Resource.Success(attendanceList))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to load project attendance"))
-        }
+        awaitClose { registration.remove() }
     }
 
     override fun getAttendanceByDate(userId: String, date: Date): Flow<Resource<List<Attendance>>> = flow {
@@ -221,38 +233,41 @@ class AttendanceRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getWorkerAttendanceSummary(workerId: String): Flow<Resource<Map<String, Any>>> = flow {
-        emit(Resource.Loading())
+    override fun getWorkerAttendanceSummary(workerId: String): Flow<Resource<Map<String, Any>>> = callbackFlow {
+        trySend(Resource.Loading())
         
-        try {
-            val snapshot = firestore.collection(attendanceCollection)
-                .whereEqualTo("workerId", workerId)
-                .get()
-                .await()
-
-            val attendanceList = snapshot.documents.mapNotNull { 
-                it.toObject(Attendance::class.java) 
+        val registration = firestore.collection(attendanceCollection)
+            .whereEqualTo("workerId", workerId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    val attendanceList = snapshot.documents.mapNotNull { 
+                        it.toObject(Attendance::class.java) 
+                    }
+                    
+                    val totalDays = attendanceList.count { it.status != AttendanceStatus.ABSENT }
+                    val totalWages = attendanceList.sumOf { it.wageForDay }
+                    val totalRegularHours = attendanceList.sumOf { it.regularHours }
+                    val totalOvertimeHours = attendanceList.sumOf { it.overtimeHours }
+                    
+                    val summary = mapOf(
+                        "totalDays" to totalDays,
+                        "totalWages" to totalWages,
+                        "totalRegularHours" to totalRegularHours,
+                        "totalOvertimeHours" to totalOvertimeHours,
+                        "presentDays" to attendanceList.count { it.status == AttendanceStatus.PRESENT },
+                        "absentDays" to attendanceList.count { it.status == AttendanceStatus.ABSENT },
+                        "halfDays" to attendanceList.count { it.status == AttendanceStatus.HALF_DAY }
+                    )
+                    trySend(Resource.Success(summary))
+                }
             }
             
-            val totalDays = attendanceList.count { it.status != AttendanceStatus.ABSENT }
-            val totalWages = attendanceList.sumOf { it.wageForDay }
-            val totalRegularHours = attendanceList.sumOf { it.regularHours }
-            val totalOvertimeHours = attendanceList.sumOf { it.overtimeHours }
-            
-            val summary = mapOf(
-                "totalDays" to totalDays,
-                "totalWages" to totalWages,
-                "totalRegularHours" to totalRegularHours,
-                "totalOvertimeHours" to totalOvertimeHours,
-                "presentDays" to attendanceList.count { it.status == AttendanceStatus.PRESENT },
-                "absentDays" to attendanceList.count { it.status == AttendanceStatus.ABSENT },
-                "halfDays" to attendanceList.count { it.status == AttendanceStatus.HALF_DAY }
-            )
-            
-            emit(Resource.Success(summary))
-        } catch (e: Exception) {
-            emit(Resource.Error(e.message ?: "Failed to get attendance summary"))
-        }
+        awaitClose { registration.remove() }
     }
 
     /**
@@ -261,7 +276,7 @@ class AttendanceRepositoryImpl @Inject constructor(
     private fun calculateWageForDay(
         dailyWage: Double,
         status: AttendanceStatus,
-        regularHours: Double,
+        @Suppress("UNUSED_PARAMETER") regularHours: Double,
         overtimeHours: Double
     ): Double {
         return when (status) {
@@ -273,6 +288,8 @@ class AttendanceRepositoryImpl @Inject constructor(
             }
             AttendanceStatus.HALF_DAY -> dailyWage * 0.5
             AttendanceStatus.ABSENT -> 0.0
+            AttendanceStatus.CHECKED_IN -> 0.0
+            AttendanceStatus.CHECKED_OUT -> 0.0
         }
     }
 

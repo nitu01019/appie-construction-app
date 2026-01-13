@@ -24,11 +24,14 @@ data class Project(
     @ServerTimestamp val expectedEndDate: Timestamp? = null,
     val estimatedBudget: Double = 0.0,
     val contractAmount: Double = 0.0,
+    @Deprecated("Do not use. Use derived calculation from expenses collection instead.")
     val totalExpenses: Double = 0.0,
+    
     val totalIncome: Double = 0.0,
     val status: ProjectStatus = ProjectStatus.PLANNING,
     val progress: Int = 0, // 0-100%
     val description: String = "",
+    val assignedWorkerIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -77,16 +77,13 @@ class SimpleValidationTests {
     fun test05_expenseModel_categoriesAreComplete() {
         val categories = ExpenseCategory.values()
         
-        assertEquals("Should have 10 categories", 10, categories.size)
-        assertTrue("Should contain MATERIALS", categories.contains(ExpenseCategory.MATERIALS))
-        assertTrue("Should contain LABOR_WAGES", categories.contains(ExpenseCategory.LABOR_WAGES))
-        assertTrue("Should contain EQUIPMENT", categories.contains(ExpenseCategory.EQUIPMENT))
-        assertTrue("Should contain TRANSPORTATION", categories.contains(ExpenseCategory.TRANSPORTATION))
-        assertTrue("Should contain FOOD", categories.contains(ExpenseCategory.FOOD))
-        assertTrue("Should contain UTILITIES", categories.contains(ExpenseCategory.UTILITIES))
-        assertTrue("Should contain ADMINISTRATIVE", categories.contains(ExpenseCategory.ADMINISTRATIVE))
-        assertTrue("Should contain TOOLS", categories.contains(ExpenseCategory.TOOLS))
-        assertTrue("Should contain SAFETY_EQUIPMENT", categories.contains(ExpenseCategory.SAFETY_EQUIPMENT))
+        assertEquals("Should have 7 categories", 7, categories.size)
+        assertTrue("Should contain CEMENT", categories.contains(ExpenseCategory.CEMENT))
+        assertTrue("Should contain IRON_RODS", categories.contains(ExpenseCategory.IRON_RODS))
+        assertTrue("Should contain STEEL", categories.contains(ExpenseCategory.STEEL))
+        assertTrue("Should contain SAND", categories.contains(ExpenseCategory.SAND))
+        assertTrue("Should contain WORKER_WAGES", categories.contains(ExpenseCategory.WORKER_WAGES))
+        assertTrue("Should contain TRANSPORT", categories.contains(ExpenseCategory.TRANSPORT))
         assertTrue("Should contain MISCELLANEOUS", categories.contains(ExpenseCategory.MISCELLANEOUS))
     }
     
@@ -96,7 +93,7 @@ class SimpleValidationTests {
         
         assertEquals("", expense.expenseId)
         assertEquals("", expense.userId)
-        assertEquals(ExpenseCategory.MATERIALS, expense.category)
+        assertEquals(ExpenseCategory.MISCELLANEOUS, expense.category)
         assertEquals(0.0, expense.amount, 0.01)
         assertEquals(PaymentMethod.CASH, expense.paymentMethod)
         assertFalse("Default isRecurring should be false", expense.isRecurring)
@@ -172,7 +169,7 @@ class SimpleValidationTests {
     @Test
     fun test11_attendanceWageCalculation_fullDay() {
         val dailyWage = 600.0
-        val regularHours = 8.0
+        @Suppress("UNUSED_VARIABLE") val regularHours = 8.0
         val overtimeHours = 0.0
         
         val wageForDay = dailyWage + (overtimeHours * dailyWage / 8)
@@ -267,18 +264,18 @@ class SimpleValidationTests {
     @Test
     fun test20_expenseCategoryGrouping() {
         val expenses = listOf(
-            Expense(category = ExpenseCategory.MATERIALS, amount = 50000.0),
-            Expense(category = ExpenseCategory.MATERIALS, amount = 30000.0),
-            Expense(category = ExpenseCategory.LABOR_WAGES, amount = 20000.0),
-            Expense(category = ExpenseCategory.TRANSPORTATION, amount = 5000.0)
+            Expense(category = ExpenseCategory.CEMENT, amount = 50000.0),
+            Expense(category = ExpenseCategory.CEMENT, amount = 30000.0),
+            Expense(category = ExpenseCategory.WORKER_WAGES, amount = 20000.0),
+            Expense(category = ExpenseCategory.TRANSPORT, amount = 5000.0)
         )
         
-        val materialExpenses = expenses.filter { it.category == ExpenseCategory.MATERIALS }
+        val cementExpenses = expenses.filter { it.category == ExpenseCategory.CEMENT }
             .sumOf { it.amount }
-        val laborExpenses = expenses.filter { it.category == ExpenseCategory.LABOR_WAGES }
+        val laborExpenses = expenses.filter { it.category == ExpenseCategory.WORKER_WAGES }
             .sumOf { it.amount }
         
-        assertEquals("Material expenses should be 80000", 80000.0, materialExpenses, 0.01)
+        assertEquals("Cement expenses should be 80000", 80000.0, cementExpenses, 0.01)
         assertEquals("Labor expenses should be 20000", 20000.0, laborExpenses, 0.01)
         assertEquals("Total should be 105000", 105000.0, expenses.sumOf { it.amount }, 0.01)
     }

@@ -2,6 +2,9 @@
 <resources>
 
     <style name="Theme.ConstructionManager" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">@color/purple_700</item>
+        <!-- Match splash screen theme for seamless transition -->
+        <item name="android:statusBarColor">@color/splash_icon_background</item>
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
     </style>
 </resources>

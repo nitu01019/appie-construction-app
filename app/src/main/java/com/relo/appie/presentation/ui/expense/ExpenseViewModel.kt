@@ -38,6 +38,10 @@ class ExpenseViewModel @Inject constructor(
     private val _saveExpenseState = MutableStateFlow<UiState<String>>(UiState.Empty)
     val saveExpenseState: StateFlow<UiState<String>> = _saveExpenseState.asStateFlow()
     
+    // Delete Expense State
+    private val _deleteExpenseState = MutableStateFlow<UiState<Boolean>>(UiState.Empty)
+    val deleteExpenseState: StateFlow<UiState<Boolean>> = _deleteExpenseState.asStateFlow()
+    
     init {
         loadExpenses()
     }
@@ -159,7 +163,9 @@ class ExpenseViewModel @Inject constructor(
         category: ExpenseCategory,
         amount: Double,
         description: String,
-        paymentMethod: PaymentMethod
+        paymentMethod: PaymentMethod,
+        companionId: String = "",
+        companionName: String = ""
     ) {
         viewModelScope.launch {
             try {
@@ -182,7 +188,9 @@ class ExpenseViewModel @Inject constructor(
                     category = category,
                     amount = amount,
                     description = description,
-                    paymentMethod = paymentMethod
+                    paymentMethod = paymentMethod,
+                    companionId = companionId,
+                    companionName = companionName
                 )
                 
                 expenseRepository.addExpense(expense, null).collect { resource ->
@@ -207,5 +215,41 @@ class ExpenseViewModel @Inject constructor(
                 _saveExpenseState.value = UiState.Error(e.message ?: "Failed to create expense")
             }
         }
+    }
+    /**
+     * Delete expense
+     */
+    fun deleteExpense(expenseId: String) {
+        viewModelScope.launch {
+            try {
+                _deleteExpenseState.value = UiState.Loading
+                
+                expenseRepository.deleteExpense(expenseId).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> {
+                            _deleteExpenseState.value = UiState.Loading
+                        }
+                        is Resource.Success -> {
+                            _deleteExpenseState.value = UiState.Success(true)
+                            loadExpenses()
+                        }
+                        is Resource.Error -> {
+                            _deleteExpenseState.value = UiState.Error(
+                                resource.message ?: "Failed to delete expense"
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _deleteExpenseState.value = UiState.Error(e.message ?: "Failed to delete expense")
+            }
+        }
+    }
+    
+    /**
+     * Reset delete state
+     */
+    fun resetDeleteState() {
+        _deleteExpenseState.value = UiState.Empty
     }
 }

@@ -2,128 +2,194 @@ package com.relo.appie.presentation.ui.splash
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.relo.appie.presentation.theme.DeepNavy
-import com.relo.appie.presentation.theme.DeepPurple
-import com.relo.appie.presentation.theme.Lavender
-import com.relo.appie.presentation.theme.PetalFrost
 import kotlinx.coroutines.delay
 
+// Splash Colors
+private val DimBackground = Color(0xFFE8E8E8) // Dim/faded background
+private val BrightWhite = Color(0xFFFFFFFF) // Bright circle
+private val GlowPrimary = Color(0xFF6C63FF) // Purple glow for backlight
+private val GlowSecondary = Color(0xFF00D9FF) // Cyan accent
+private val TextDark = Color(0xFF1A1A2E)
+
 /**
- * Splash Screen for Appiey
- * "App for every handler"
+ * Premium Splash Screen for Appiey
+ * 
+ * Design:
+ * - Dim/faded background everywhere
+ * - Highlighted bright circle in center with backlit glow
+ * - "Appiey" text BOLD inside the circle
+ * - NO icon - just text
+ * - Circle feels backlit from behind
  */
 @Composable
 fun SplashScreen(
     onSplashComplete: () -> Unit
 ) {
-    var startAnimation by remember { mutableStateOf(false) }
+    var splashCompleted by remember { mutableStateOf(false) }
     
-    // Logo scale animation
+    // Animations
+    val infiniteTransition = rememberInfiniteTransition(label = "splash")
+    
+    // Pulsing backlight glow
+    val glowPulse by infiniteTransition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowPulse"
+    )
+    
+    // Border shimmer effect
+    val borderAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "borderAlpha"
+    )
+    
+    // Content animations
+    var showContent by remember { mutableStateOf(false) }
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (showContent) 1f else 0f,
+        animationSpec = tween(600, easing = EaseOutCubic),
+        label = "contentAlpha"
+    )
+    
     val logoScale by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.5f,
-        animationSpec = tween(
-            durationMillis = 800,
-            easing = FastOutSlowInEasing
+        targetValue = if (showContent) 1f else 0.7f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
         ),
-        label = "logo_scale"
+        label = "logoScale"
     )
     
-    // Logo alpha animation
-    val logoAlpha by animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 600,
-            easing = LinearEasing
-        ),
-        label = "logo_alpha"
-    )
-    
-    // Tagline animation (delayed)
-    var showTagline by remember { mutableStateOf(false) }
-    val taglineAlpha by animateFloatAsState(
-        targetValue = if (showTagline) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 500,
-            easing = LinearEasing
-        ),
-        label = "tagline_alpha"
-    )
-    
+    // Splash duration - 1.5 seconds
     LaunchedEffect(Unit) {
-        startAnimation = true
-        delay(600)
-        showTagline = true
+        showContent = true
         delay(1500)
-        onSplashComplete()
+        if (!splashCompleted) {
+            splashCompleted = true
+            onSplashComplete()
+        }
     }
     
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White,
-                        Lavender.copy(alpha = 0.3f),
-                        PetalFrost.copy(alpha = 0.2f)
-                    )
-                )
-            ),
+            .background(DimBackground), // DIM background everywhere
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        // LAYER 1: Backlight glow BEHIND the circle (makes it feel backlit)
+        Box(
+            modifier = Modifier
+                .size(300.dp)
+                .scale(glowPulse)
+                .blur(60.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            GlowPrimary.copy(alpha = 0.5f),
+                            GlowSecondary.copy(alpha = 0.3f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        
+        // LAYER 2: Secondary glow ring
+        Box(
+            modifier = Modifier
+                .size(270.dp)
+                .blur(40.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            GlowSecondary.copy(alpha = 0.4f),
+                            GlowPrimary.copy(alpha = 0.2f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        
+        // LAYER 3: Main HIGHLIGHTED circle - BRIGHT white, sharp
+        Box(
+            modifier = Modifier
+                .size(220.dp)
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    scaleX = logoScale
+                    scaleY = logoScale
+                }
+                .shadow(
+                    elevation = 40.dp,
+                    shape = CircleShape,
+                    ambientColor = GlowPrimary.copy(alpha = 0.4f),
+                    spotColor = GlowSecondary.copy(alpha = 0.3f)
+                )
+                .clip(CircleShape)
+                .background(BrightWhite) // BRIGHT white circle
+                .border(
+                    width = 3.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            GlowPrimary.copy(alpha = borderAlpha),
+                            GlowSecondary.copy(alpha = borderAlpha),
+                            GlowPrimary.copy(alpha = borderAlpha * 0.6f)
+                        )
+                    ),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            // App Name
+            // "Appiey" text - BOLD, centered, no icon
             Text(
                 text = "Appiey",
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Bold,
-                color = DeepPurple,
-                modifier = Modifier
-                    .scale(logoScale)
-                    .alpha(logoAlpha)
-            )
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Tagline
-            Text(
-                text = "App for every handler",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = DeepNavy.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(taglineAlpha)
+                fontSize = 42.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextDark,
+                letterSpacing = 2.sp
             )
         }
         
-        // Bottom branding
+        // Bottom branding (dim)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 48.dp)
-                .alpha(taglineAlpha)
+                .graphicsLayer { alpha = contentAlpha * 0.6f }
         ) {
             Text(
-                text = "Made for Contractors",
-                fontSize = 14.sp,
-                color = DeepNavy.copy(alpha = 0.5f)
+                text = "Narsang Technologies",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextDark.copy(alpha = 0.4f),
+                letterSpacing = 1.sp
             )
         }
     }

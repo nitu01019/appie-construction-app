@@ -15,5 +15,11 @@ enum class NotificationType {
     EXPENSE,
     PROJECT,
     CHAT,
-    REVIEW
+    REVIEW,
+    LOGIN_REQUEST,
+    WORK_UPDATE,
+    INFO,
+    ALERT,
+    CHECKIN,
+    CHECKOUT
 }

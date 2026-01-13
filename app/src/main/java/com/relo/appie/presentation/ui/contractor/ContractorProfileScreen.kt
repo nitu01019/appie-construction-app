@@ -7,9 +7,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -42,15 +44,18 @@ fun ContractorProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     
     // Validation State
     var nameError by remember { mutableStateOf<String?>(null) }
+    var emailError by remember { mutableStateOf<String?>(null) }
     var phoneError by remember { mutableStateOf<String?>(null) }
     var photoError by remember { mutableStateOf<String?>(null) }
     
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     
     val imagePicker = rememberLauncherForActivityResult(
@@ -58,6 +63,16 @@ fun ContractorProfileScreen(
     ) { uri: Uri? ->
         selectedImageUri = uri
         if (uri != null) photoError = null
+    }
+    
+    // Pre-fill profile data
+    LaunchedEffect(profileState) {
+        if (profileState is UiState.Success) {
+            val profile = (profileState as UiState.Success).data
+            if (name.isBlank()) name = profile.name
+            if (email.isBlank()) email = profile.email
+            if (phone.isBlank()) phone = profile.phone
+        }
     }
     
     LaunchedEffect(updateState) {
@@ -95,6 +110,7 @@ fun ContractorProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -186,35 +202,64 @@ fun ContractorProfileScreen(
             
             Spacer(modifier = Modifier.height(8.dp))
             
-            // Phone field
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { 
-                    if (it.all { char -> char.isDigit() }) {
-                        phone = it
-                        if (phone.isNotBlank()) phoneError = null
-                    }
-                },
-                label = { Text("Phone Number *") },
-                leadingIcon = { Icon(Icons.Default.Phone, null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = phoneError != null,
-                supportingText = {
-                    if (phoneError != null) {
-                        Text(phoneError!!)
-                    }
-                },
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    errorContainerColor = MaterialTheme.colorScheme.surface
+            // Check if phone or email is already provided via login
+            val isPhoneProvided = (profileState as? UiState.Success)?.data?.phone?.isNotBlank() == true
+            
+            if (isPhoneProvided) {
+                // Show Email field if phone is already provided (Phone Login)
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { 
+                        email = it
+                        if (email.isNotBlank()) emailError = null
+                    },
+                    label = { Text("Email Address *") },
+                    leadingIcon = { Icon(Icons.Default.Email, null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    isError = emailError != null,
+                    supportingText = {
+                        if (emailError != null) Text(emailError!!)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        errorContainerColor = MaterialTheme.colorScheme.surface
+                    )
                 )
-            )
+            } else {
+                // Show Phone field if email is provided or neither (Email Login)
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { 
+                        if (it.all { char -> char.isDigit() }) {
+                            phone = it
+                            if (phone.isNotBlank()) phoneError = null
+                        }
+                    },
+                    label = { Text("Phone Number *") },
+                    leadingIcon = { Icon(Icons.Default.Phone, null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = phoneError != null,
+                    supportingText = {
+                        if (phoneError != null) Text(phoneError!!)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        errorContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            }
             
             // Generic Error Message
             if (updateState is UiState.Error) {
@@ -252,17 +297,32 @@ fun ContractorProfileScreen(
                         isValid = false
                     }
                     
-                    if (phone.isBlank()) {
-                        phoneError = "Phone number is required"
-                        isValid = false
-                    } else if (phone.length < 10) {
-                        phoneError = "Enter valid 10-digit number"
-                        isValid = false
+                    val phoneAlreadyProvided = (profileState as? UiState.Success)?.data?.phone?.isNotBlank() == true
+                    
+                    if (phoneAlreadyProvided) {
+                        // Validate Email
+                        if (email.isBlank()) {
+                            emailError = "Email is required"
+                            isValid = false
+                        } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                            emailError = "Enter valid email address"
+                            isValid = false
+                        }
+                    } else {
+                        // Validate Phone
+                        if (phone.isBlank()) {
+                            phoneError = "Phone number is required"
+                            isValid = false
+                        } else if (phone.length < 10) {
+                            phoneError = "Enter valid 10-digit number"
+                            isValid = false
+                        }
                     }
                     
                     if (isValid) {
                         viewModel.updateProfile(
                             name = name,
+                            email = email,
                             phone = phone,
                             photoUri = selectedImageUri
                         )

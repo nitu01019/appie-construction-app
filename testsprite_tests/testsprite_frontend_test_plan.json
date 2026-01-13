@@ -1,0 +1,708 @@
+[
+  {
+    "id": "TC001",
+    "title": "Contractor Email/Password Authentication Success",
+    "description": "Verify contractor can register and login successfully with valid email and password.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to contractor registration screen."
+      },
+      {
+        "type": "action",
+        "description": "Input valid email and password with confirm password."
+      },
+      {
+        "type": "action",
+        "description": "Submit registration form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify registration success message and automatic login."
+      },
+      {
+        "type": "action",
+        "description": "Logout and navigate to login screen."
+      },
+      {
+        "type": "action",
+        "description": "Input registered email and password."
+      },
+      {
+        "type": "action",
+        "description": "Submit login form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify login is successful and contractor dashboard is displayed."
+      }
+    ]
+  },
+  {
+    "id": "TC002",
+    "title": "Contractor Email/Password Authentication Failure",
+    "description": "Verify login fails with incorrect credentials and appropriate error message is shown.",
+    "category": "error handling",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to contractor login screen."
+      },
+      {
+        "type": "action",
+        "description": "Input incorrect email or password."
+      },
+      {
+        "type": "action",
+        "description": "Submit login form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify error message 'Invalid credentials' is displayed and login is denied."
+      }
+    ]
+  },
+  {
+    "id": "TC003",
+    "title": "Companion Phone Number OTP Authentication Success",
+    "description": "Verify companion can request OTP, contractor receives OTP, and companion can login with approved OTP.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to companion login screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter valid companion phone number."
+      },
+      {
+        "type": "action",
+        "description": "Submit phone number to request OTP."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify that OTP is sent to the contractor for approval."
+      },
+      {
+        "type": "action",
+        "description": "Contractor approves the OTP request externally."
+      },
+      {
+        "type": "action",
+        "description": "Enter received OTP in companion login screen."
+      },
+      {
+        "type": "action",
+        "description": "Submit OTP."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify companion login is successful and companion home screen is shown."
+      }
+    ]
+  },
+  {
+    "id": "TC004",
+    "title": "Companion OTP Authentication Failure due to Wrong OTP",
+    "description": "Verify companion login fails when entering incorrect OTP and error message is shown.",
+    "category": "error handling",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to companion login screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter valid phone number and request OTP."
+      },
+      {
+        "type": "assertion",
+        "description": "Confirm OTP sent to contractor."
+      },
+      {
+        "type": "action",
+        "description": "Enter invalid OTP."
+      },
+      {
+        "type": "action",
+        "description": "Submit OTP."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify error message 'Invalid OTP' is displayed and login is denied."
+      }
+    ]
+  },
+  {
+    "id": "TC005",
+    "title": "Role Selection Persistence and Change",
+    "description": "Verify role selection (Contractor or Companion) persists across app launches and can be changed from settings.",
+    "category": "functional",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Launch app and select contractor role."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify role is remembered on app restart and user lands on contractor login."
+      },
+      {
+        "type": "action",
+        "description": "Change role to companion via app settings."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify app prompts companion login screen on next launch."
+      }
+    ]
+  },
+  {
+    "id": "TC006",
+    "title": "Contractor Dashboard Load Performance and Correct Data",
+    "description": "Verify contractor dashboard loads within 2 seconds and displays accurate quick stats and financial summary.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as contractor and navigate to dashboard."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify dashboard loads within 2 seconds."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify quick stats: worker count, project count, attendance percentage are accurate as per data."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify monthly financial summary displays correct income, expenses and payroll totals."
+      }
+    ]
+  },
+  {
+    "id": "TC007",
+    "title": "Companion Management - Add New Companion",
+    "description": "Verify contractor can add a new companion with all mandatory fields and duplication prevention on phone number.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to add companion screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter valid companion details including unique phone number and specialization."
+      },
+      {
+        "type": "action",
+        "description": "Submit companion addition form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify companion is successfully added and appears in companion list."
+      },
+      {
+        "type": "action",
+        "description": "Attempt to add another companion with same phone number."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify error message preventing duplicate companion phone number is shown."
+      }
+    ]
+  },
+  {
+    "id": "TC008",
+    "title": "Companion List Filtering and Search",
+    "description": "Verify companion list fetches companions, supports filter by specialization, and searches correctly.",
+    "category": "functional",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to companion list screen."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify list loads companions in ascending order."
+      },
+      {
+        "type": "action",
+        "description": "Apply filter by a particular specialization."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify only companions with selected specialization are shown."
+      },
+      {
+        "type": "action",
+        "description": "Input partial companion name in search bar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify companions matching search query are displayed."
+      }
+    ]
+  },
+  {
+    "id": "TC009",
+    "title": "Companion Detail View with Attendance and Earnings",
+    "description": "Verify companion detail screen shows profile info, attendance records, and earnings correctly.",
+    "category": "functional",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Select companion from list to view details."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify companion profile info is displayed correctly."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance history shows check-in/out times, photos, and geolocation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify earnings section displays total and breakdown by project/work days."
+      }
+    ]
+  },
+  {
+    "id": "TC010",
+    "title": "Companion Check-In with Smart Auto-Capture Camera Success",
+    "description": "Verify companion can check-in with face detected within 15 seconds timer, photo and geolocation captured successfully.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as companion and reach home screen."
+      },
+      {
+        "type": "action",
+        "description": "Grant location and camera permissions."
+      },
+      {
+        "type": "action",
+        "description": "Tap check-in button to start auto-capture camera."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify face is detected and auto-capture happens within 15 seconds."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify photo proof is captured under 2MB and geolocation information is recorded."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance record with check-in time, photo, and location is saved and UI updates."
+      }
+    ]
+  },
+  {
+    "id": "TC011",
+    "title": "Companion Check-In Auto-Capture Timer Expiry",
+    "description": "Verify photo auto-capture occurs after 15-second timeout if no face is detected and photo is uploaded under 2MB.",
+    "category": "error handling",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as companion and open auto-capture camera for check-in."
+      },
+      {
+        "type": "action",
+        "description": "Do not present face within 15 seconds timer."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify camera automatically captures photo after timeout."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify photo is under 2MB and check-in attendance record is saved with photo and geolocation."
+      }
+    ]
+  },
+  {
+    "id": "TC012",
+    "title": "Companion Check-Out Flow and Attendance Record Update",
+    "description": "Verify companion can check-out with auto-capture, attendance record updates total working hours and earnings.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as companion already checked-in."
+      },
+      {
+        "type": "action",
+        "description": "Tap check-out button to start auto-capture camera."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify face detection and photo auto-capture within 15 seconds."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance record updates with check-out time."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify total hours and estimated earnings calculated correctly and displayed."
+      }
+    ]
+  },
+  {
+    "id": "TC013",
+    "title": "Location and Camera Permission Request Post OTP Login",
+    "description": "Verify location and camera permissions are requested with proper explanation only after OTP login success and before check-in/out.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Complete companion OTP login flow successfully."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify permission screen displays explanation for location and camera permissions."
+      },
+      {
+        "type": "action",
+        "description": "Deny location permission."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify user cannot proceed to companion home screen for check-in/out and is prompted again."
+      },
+      {
+        "type": "action",
+        "description": "Grant location and camera permissions."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify user can access companion home screen and use attendance features."
+      }
+    ]
+  },
+  {
+    "id": "TC014",
+    "title": "Project Management - Create, Edit, and Update Project Status",
+    "description": "Verify contractor can create new project, edit details, and update status to active, completed, or on hold.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to add project screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter valid project name, description, and start date."
+      },
+      {
+        "type": "action",
+        "description": "Submit form to create project."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify new project appears in project list with 'active' status."
+      },
+      {
+        "type": "action",
+        "description": "Select a project and edit details like name and description."
+      },
+      {
+        "type": "action",
+        "description": "Update project status to 'completed' or 'on hold'."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify project details and status updates reflect correctly in project list and detail screen."
+      }
+    ]
+  },
+  {
+    "id": "TC015",
+    "title": "Expense Tracking with Project Linking and Receipt Upload",
+    "description": "Verify contractor can record expenses linked to projects with category selection and upload receipt photo.",
+    "category": "functional",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to add expense screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter valid expense amount, category, date and description."
+      },
+      {
+        "type": "action",
+        "description": "Link the expense to an existing project."
+      },
+      {
+        "type": "action",
+        "description": "Upload receipt photo."
+      },
+      {
+        "type": "action",
+        "description": "Submit expense form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify expense is saved, linked to project, and receipt photo is viewable."
+      }
+    ]
+  },
+  {
+    "id": "TC016",
+    "title": "Income Tracking and Payment Recording",
+    "description": "Verify contractor can add income record with project association and see updated financial summary.",
+    "category": "functional",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to add income screen."
+      },
+      {
+        "type": "action",
+        "description": "Enter income amount, source description, date and link to project."
+      },
+      {
+        "type": "action",
+        "description": "Submit income form."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify income record is saved and included in monthly financial summary on dashboard."
+      }
+    ]
+  },
+  {
+    "id": "TC017",
+    "title": "Real-Time Online Attendance Dashboard Filtering and Date Selection",
+    "description": "Verify contractor can view real-time attendance dashboard, filter by companion and date range with correct data updates.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to online attendance dashboard."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance status of all companions are displayed with check-in/out times."
+      },
+      {
+        "type": "action",
+        "description": "Apply filter by companion name."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify only attendance records of filtered companion shown."
+      },
+      {
+        "type": "action",
+        "description": "Select a specific date range."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance records update to display only those within date range."
+      }
+    ]
+  },
+  {
+    "id": "TC018",
+    "title": "Financial and Attendance Reports Generation and Export",
+    "description": "Verify reports for income, expenses, payroll, and attendance can be generated with charts and exported correctly.",
+    "category": "functional",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to reports module."
+      },
+      {
+        "type": "action",
+        "description": "Select report type: financial income, expenses, payroll or attendance analytics."
+      },
+      {
+        "type": "action",
+        "description": "Apply date filters as needed."
+      },
+      {
+        "type": "action",
+        "description": "Generate report."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify report displays correct data with appropriate charts."
+      },
+      {
+        "type": "action",
+        "description": "Click export button."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify report data exports to supported format with all relevant data included."
+      }
+    ]
+  },
+  {
+    "id": "TC019",
+    "title": "App Performance Benchmarks Verification",
+    "description": "Verify app cold start < 3s, screen navigation < 500ms, smooth camera preview, and minimal data usage.",
+    "category": "performance",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Launch app from device cold start."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify app home/login screen loads within 3 seconds."
+      },
+      {
+        "type": "action",
+        "description": "Navigate between major screens (dashboard, companions, projects, attendance)."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify each screen loads under 500 milliseconds."
+      },
+      {
+        "type": "action",
+        "description": "Open companion check-in camera preview."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify camera preview is smooth with no lag."
+      },
+      {
+        "type": "action",
+        "description": "Monitor network and data usage during typical app usage."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify data usage is minimal and reasonable."
+      }
+    ]
+  },
+  {
+    "id": "TC020",
+    "title": "Error Handling for Network, Camera, and Validation Errors",
+    "description": "Verify all error conditions are handled with user-friendly messages and retry options where applicable.",
+    "category": "error handling",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Disconnect network and attempt to login or use attendance features."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify error messages indicate network issues with retry options."
+      },
+      {
+        "type": "action",
+        "description": "Deny camera permission and attempt to use check-in camera."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify error message explains missing camera permission with option to grant."
+      },
+      {
+        "type": "action",
+        "description": "Submit companion add form with missing required fields."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify form validation messages for required fields."
+      }
+    ]
+  },
+  {
+    "id": "TC021",
+    "title": "Firebase Security Rules Enforcement Based on User Role",
+    "description": "Verify data access is restricted based on authenticated user roles to protect user data and photos.",
+    "category": "security",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as companion and attempt to access contractor-only data."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify access is denied by Firebase security rules."
+      },
+      {
+        "type": "action",
+        "description": "Login as contractor and verify access to own companions and projects data."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify data is accessible only for authorized contractor account."
+      },
+      {
+        "type": "action",
+        "description": "Attempt to directly access photos or data of other contractors or companions."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify access is denied by security rules to prevent unauthorized data reading or writing."
+      }
+    ]
+  },
+  {
+    "id": "TC022",
+    "title": "UI Updates and Real-Time State Changes Verification",
+    "description": "Verify UI elements like buttons, timers, and status indicators update instantly as attendance state changes.",
+    "category": "ui",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Login as companion and check-in."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify check-in button changes to check-out and timer starts counting elapsed working time."
+      },
+      {
+        "type": "action",
+        "description": "Check-out attendance."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify button toggles back and elapsed time freezes, earnings update."
+      },
+      {
+        "type": "action",
+        "description": "Login as contractor and observe real-time dashboard."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify attendance status and counts update immediately when companions check in/out."
+      }
+    ]
+  }
+]

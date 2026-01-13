@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -23,6 +25,24 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        
+        // Security: Load Google OAuth Client ID from local.properties
+        // Backend devs: Add GOOGLE_WEB_CLIENT_ID=your_client_id to local.properties
+        val localPropertiesFile = rootProject.file("local.properties")
+        val localProperties = Properties()
+        if (localPropertiesFile.exists()) {
+            localProperties.load(localPropertiesFile.inputStream())
+        }
+        
+        buildConfigField(
+            "String",
+            "GOOGLE_WEB_CLIENT_ID",
+            "\"${localProperties.getProperty("GOOGLE_WEB_CLIENT_ID", "")}\""
+        )
+        
+        // Google Maps API Key
+        val mapsApiKey = localProperties.getProperty("MAPS_API_KEY", "")
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {
@@ -33,6 +53,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Additional optimizations
+            isDebuggable = false
+            isCrunchPngs = true  // Compress PNGs
         }
         debug {
             isMinifyEnabled = false
@@ -42,6 +65,29 @@ android {
                     useLegacyPackaging = false
                 }
             }
+        }
+    }
+    
+    // Split APKs by ABI for smaller install size
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true  // Create universal APK that works on ALL phones
+        }
+    }
+    
+    // Bundle configuration for Play Store
+    bundle {
+        language {
+            enableSplit = true  // Split by language
+        }
+        density {
+            enableSplit = true  // Split by screen density
+        }
+        abi {
+            enableSplit = true  // Split by CPU architecture
         }
     }
 
@@ -103,12 +149,16 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     
+    // Lottie for animations
+    implementation("com.airbnb.android:lottie-compose:6.1.0")
+    
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.7.6")
     
     // ViewModel
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.7.0") // For ProcessLifecycleOwner
     
     // Hilt for Dependency Injection
     implementation("com.google.dagger:hilt-android:2.48")
@@ -143,7 +193,7 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     
     // Firebase - Complete Suite
-    implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
+    implementation(platform("com.google.firebase:firebase-bom:33.5.0"))
     implementation("com.google.firebase:firebase-auth-ktx")
     implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.firebase:firebase-storage-ktx")
@@ -151,15 +201,32 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging-ktx")
     implementation("com.google.firebase:firebase-crashlytics-ktx")
     implementation("com.google.firebase:firebase-config-ktx")
+
+    // On-device NLP - No external AI API needed!
+    // Voice commands are parsed locally using MultiLanguageNLPParser
     
     // Coroutines support for Firebase
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     
-    // Play Services Auth (for Google Sign-In)
+    // Play Services Auth (Legacy - keep for now if needed, but Credentials Manager is preferred)
     implementation("com.google.android.gms:play-services-auth:20.7.0")
+    
+    // Google Credential Manager
+    implementation("androidx.credentials:credentials:1.2.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.2.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.0")
     
     // Play Services Location (for GPS Location)
     implementation("com.google.android.gms:play-services-location:21.0.1")
+    
+    // Google Maps for Compose (for live location tracking)
+    implementation("com.google.maps.android:maps-compose:4.3.0")
+    implementation("com.google.android.gms:play-services-maps:18.2.0")
+    
+    // WorkManager for background scheduling (notifications)
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation("androidx.hilt:hilt-work:1.1.0")
+    ksp("androidx.hilt:hilt-compiler:1.1.0")
     
     // CameraX for Camera Features
     val cameraxVersion = "1.3.1"
@@ -168,6 +235,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
     implementation("androidx.camera:camera-extensions:$cameraxVersion")
+    
+    // ML Kit Face Detection (for auto-capture)
+    implementation("com.google.mlkit:face-detection:16.1.5")
     
     // Image Compression
     implementation("id.zelory:compressor:3.0.1")

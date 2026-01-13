@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    SECURITY: Backup rules to exclude sensitive data
+    This prevents user credentials and tokens from being extracted via ADB backup.
+    Backend devs: Add any new sensitive preference files here.
+-->
 <full-backup-content>
-    <!-- Exclude specific files or directories from backup -->
+    <!-- Exclude all authentication/credential related preferences -->
     <exclude domain="sharedpref" path="sensitive_prefs.xml" />
+    <exclude domain="sharedpref" path="auth_prefs.xml" />
+    <exclude domain="sharedpref" path="user_preferences.xml" />
+    <exclude domain="sharedpref" path="session_prefs.xml" />
+    
+    <!-- Exclude all databases (may contain user data) -->
+    <exclude domain="database" path="." />
+    
+    <!-- Exclude cached credentials -->
+    <exclude domain="file" path="credentials" />
+    <exclude domain="file" path="tokens" />
 </full-backup-content>

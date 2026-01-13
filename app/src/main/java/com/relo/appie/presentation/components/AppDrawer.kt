@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.relo.appie.data.local.preferences.UIStyle
 import com.relo.appie.domain.model.ThemePreference
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.theme.*
@@ -30,16 +31,19 @@ import com.relo.appie.presentation.theme.*
 fun AppDrawer(
     userProfile: UserProfile?,
     currentTheme: ThemePreference,
+    currentUIStyle: UIStyle = UIStyle.CLASSIC,
     onNavigateToDashboard: () -> Unit,
     onNavigateToProjects: () -> Unit,
     onNavigateToCompanions: () -> Unit,
     onNavigateToReports: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onThemeChange: (ThemePreference) -> Unit,
+    onUIStyleChange: (UIStyle) -> Unit = {},
     onLogout: () -> Unit,
     onCloseDrawer: () -> Unit
 ) {
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showUIStyleDialog by remember { mutableStateOf(false) }
     
     ModalDrawerSheet(
         drawerContainerColor = Color.White,
@@ -91,7 +95,6 @@ fun AppDrawer(
                         onCloseDrawer()
                     }
                 )
-                
                 DrawerMenuItem(
                     icon = Icons.Default.BarChart,
                     title = "Reports",
@@ -103,6 +106,20 @@ fun AppDrawer(
             }
             
             Divider(color = Parchment)
+            
+            // UI Style Selection
+            DrawerMenuItem(
+                icon = when (currentUIStyle) {
+                    UIStyle.CLASSIC -> Icons.Default.Dashboard
+                    UIStyle.GLASS -> Icons.Default.BlurOn
+                    UIStyle.NEON -> Icons.Default.Flare
+                    UIStyle.MINIMAL -> Icons.Default.CropSquare
+                    UIStyle.GRADIENT -> Icons.Default.Gradient
+                    UIStyle.COMPACT -> Icons.Default.ViewCompact
+                },
+                title = "UI Style: ${currentUIStyle.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                onClick = { showUIStyleDialog = true }
+            )
             
             // Theme Toggle
             DrawerMenuItem(
@@ -128,6 +145,72 @@ fun AppDrawer(
             
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+    
+    // UI Style Selection Dialog
+    if (showUIStyleDialog) {
+        AlertDialog(
+            onDismissRequest = { showUIStyleDialog = false },
+            title = { 
+                Text(
+                    "Select UI Style",
+                    fontWeight = FontWeight.Bold
+                ) 
+            },
+            text = {
+                Column {
+                    UIStyle.values().forEach { style ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUIStyleChange(style)
+                                    showUIStyleDialog = false
+                                    onCloseDrawer()
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RadioButton(
+                                selected = currentUIStyle == style,
+                                onClick = {
+                                    onUIStyleChange(style)
+                                    showUIStyleDialog = false
+                                    onCloseDrawer()
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = AccentPurple
+                                )
+                            )
+                            Column {
+                                Text(
+                                    text = style.name.lowercase().replaceFirstChar { it.uppercase() },
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = when (style) {
+                                        UIStyle.CLASSIC -> "Original dark purple theme"
+                                        UIStyle.GLASS -> "Modern glassmorphism effect"
+                                        UIStyle.NEON -> "Cyberpunk neon glow style"
+                                        UIStyle.MINIMAL -> "Clean minimal white theme"
+                                        UIStyle.GRADIENT -> "Colorful gradient cards"
+                                        UIStyle.COMPACT -> "Information-dense layout"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showUIStyleDialog = false }) {
+                    Text("Cancel", color = AccentPurple)
+                }
+            }
+        )
     }
     
     // Theme Selection Dialog
@@ -235,12 +318,12 @@ private fun DrawerHeader(
             
             // Role badge
             Surface(
-                color = if (userProfile?.role?.name == "CONTRACTOR") 
+                color = if (userProfile?.roleType?.name == "CONTRACTOR") 
                     PetalFrost else Lavender,
                 shape = RoundedCornerShape(4.dp)
             ) {
                 Text(
-                    text = userProfile?.role?.name ?: "CONTRACTOR",
+                    text = userProfile?.roleType?.name ?: "CONTRACTOR",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,

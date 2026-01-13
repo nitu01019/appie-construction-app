@@ -1,10 +1,129 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // TRIAL PERIOD - ALLOW ALL ACCESS
-    // TODO: Add proper security rules before production
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔧 HELPER FUNCTIONS
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Check file size limits
+    function isValidFileSize(maxSizeMB) {
+      return request.resource.size < maxSizeMB * 1024 * 1024;
+    }
+    
+    // Check if file is an image
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    // Check if file is a document
+    function isDocument() {
+      return request.resource.contentType.matches('application/pdf') ||
+             request.resource.contentType.matches('application/msword') ||
+             request.resource.contentType.matches('application/vnd.*') ||
+             request.resource.contentType.matches('text/.*');
+    }
+    
+    // Check if file is audio/video
+    function isMedia() {
+      return request.resource.contentType.matches('audio/.*') ||
+             request.resource.contentType.matches('video/.*');
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👤 USER PROFILE PHOTOS
+    // Path: users/{userId}/profile/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /users/{userId}/profile/{fileName} {
+      // Anyone authenticated can read profile photos
+      allow read: if isAuthenticated();
+      // Only owner can upload their profile photo
+      // Max 5MB, must be an image
+      allow write: if isOwner(userId) && isImage() && isValidFileSize(5);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👷 WORKER PHOTOS (Selfies, ID documents)
+    // Path: workers/{workerId}/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /workers/{workerId}/{fileName} {
+      // Worker and their manager can read
+      allow read: if isAuthenticated();
+      // Only worker can upload, max 10MB
+      allow write: if isOwner(workerId) && (isImage() || isDocument()) && isValidFileSize(10);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 💬 CHAT MEDIA (Images, Videos, Voice notes, Documents)
+    // Path: chat_media/{chatType}/{chatId}/{messageId}/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /chat_media/{chatType}/{chatId}/{messageId}/{fileName} {
+      // Authenticated users can read chat media
+      // TODO: Add check for chat membership if needed
+      allow read: if isAuthenticated();
+      // Authenticated users can upload media
+      // Images: max 10MB, Videos: max 50MB, Voice: max 5MB, Docs: max 25MB
+      allow write: if isAuthenticated() && (
+        (isImage() && isValidFileSize(10)) ||
+        (isMedia() && isValidFileSize(50)) ||
+        (isDocument() && isValidFileSize(25))
+      );
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🏗️ PROJECT ATTACHMENTS
+    // Path: projects/{projectId}/attachments/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /projects/{projectId}/attachments/{fileName} {
+      // Authenticated users can read project attachments
+      allow read: if isAuthenticated();
+      // Authenticated users can upload (project membership checked in Firestore)
+      allow write: if isAuthenticated() && isValidFileSize(50);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📋 ATTENDANCE SELFIES
+    // Path: attendance/{recordId}/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /attendance/{recordId}/{fileName} {
+      // Authenticated users can read attendance photos
+      allow read: if isAuthenticated();
+      // Authenticated users can upload selfies, max 5MB
+      allow write: if isAuthenticated() && isImage() && isValidFileSize(5);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📍 JOB POSTING IMAGES
+    // Path: job_postings/{postingId}/*
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    match /job_postings/{postingId}/{fileName} {
+      // Anyone authenticated can view job posting images
+      allow read: if isAuthenticated();
+      // Authenticated users can upload, max 10MB
+      allow write: if isAuthenticated() && isImage() && isValidFileSize(10);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🚫 DEFAULT DENY
+    // ═══════════════════════════════════════════════════════════════════════════
+    
+    // Deny all other paths
     match /{allPaths=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

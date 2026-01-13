@@ -23,11 +23,20 @@ data class Attendance(
     val wageForDay: Double = 0.0, // Calculated
     val notes: String = "",
     @ServerTimestamp val markedAt: Timestamp? = null,
-    val markedBy: String = ""
+    val markedBy: String = "",
+    // New fields for detailed check-in/out info
+    val checkInTime: Timestamp? = null,
+    val checkOutTime: Timestamp? = null,
+    val checkInPhotoUrl: String = "",
+    val checkOutPhotoUrl: String = "",
+    val checkInAddress: String = "",
+    val checkOutAddress: String = ""
 )
 
 enum class AttendanceStatus {
     PRESENT,
     ABSENT,
-    HALF_DAY
+    HALF_DAY,
+    CHECKED_IN,
+    CHECKED_OUT
 }

@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.Flow
 
 interface AuthRepository {
     
+    // Validation - Check uniqueness
+    suspend fun checkEmailExists(email: String): Flow<Resource<Boolean>>
+    suspend fun checkPhoneExists(phone: String): Flow<Resource<Boolean>>
+    
     // Registration
     suspend fun registerContractor(
         name: String,
@@ -14,6 +18,13 @@ interface AuthRepository {
         phone: String,
         password: String,
         profilePhoto: Uri? = null
+    ): Flow<Resource<Contractor>>
+    
+    // Registration with phone (Password based)
+    suspend fun registerWithPhone(
+        name: String,
+        phone: String,
+        password: String
     ): Flow<Resource<Contractor>>
     
     // Login
@@ -34,7 +45,6 @@ interface AuthRepository {
     
     // Session Management
     fun getCurrentContractor(): Flow<Contractor?>
-    // Removed: getCurrentTeacher() - use getCurrentContractor() instead
     suspend fun logout()
     fun isLoggedIn(): Boolean
     
@@ -44,4 +54,8 @@ interface AuthRepository {
     
     // Password Reset
     suspend fun sendPasswordResetEmail(email: String): Flow<Resource<Boolean>>
+    
+    // Account Deletion
+    suspend fun deleteAccount(): Flow<Resource<Boolean>>
 }
+

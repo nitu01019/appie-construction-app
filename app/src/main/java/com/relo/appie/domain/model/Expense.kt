@@ -27,6 +27,8 @@ data class Expense(
     val recurringPeriod: String = "",
     val tags: List<String> = emptyList(),
     val location: String = "",
+    val companionId: String = "",
+    val companionName: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -36,7 +38,8 @@ data class Expense(
  */
 enum class ExpenseCategory {
     CEMENT,           // Cement
-    IRON,             // Iron/Steel
+    IRON_RODS,        // Iron Rods/Sariya (renamed from IRON)
+    STEEL,            // Steel Properties
     SAND,             // Sand  
     WORKER_WAGES,     // Worker Wages
     TRANSPORT,        // Truck/Tractor/Transport
@@ -56,9 +59,10 @@ enum class PaymentMethod {
 fun ExpenseCategory.displayName(): String {
     return when (this) {
         ExpenseCategory.CEMENT -> "Cement"
-        ExpenseCategory.IRON -> "Iron/Steel"
+        ExpenseCategory.IRON_RODS -> "Iron Rods (Sariya)"
+        ExpenseCategory.STEEL -> "Steel Properties"
         ExpenseCategory.SAND -> "Sand"
-        ExpenseCategory.WORKER_WAGES -> "Worker Wages"
+        ExpenseCategory.WORKER_WAGES -> "Labour Wages"
         ExpenseCategory.TRANSPORT -> "Transport"
         ExpenseCategory.MISCELLANEOUS -> "Miscellaneous"
     }
@@ -70,7 +74,8 @@ fun ExpenseCategory.displayName(): String {
 fun ExpenseCategory.icon(): ImageVector {
     return when (this) {
         ExpenseCategory.CEMENT -> Icons.Default.Warehouse
-        ExpenseCategory.IRON -> Icons.Default.Construction
+        ExpenseCategory.IRON_RODS -> Icons.Default.Construction
+        ExpenseCategory.STEEL -> Icons.Default.Build
         ExpenseCategory.SAND -> Icons.Default.Terrain
         ExpenseCategory.WORKER_WAGES -> Icons.Default.Person
         ExpenseCategory.TRANSPORT -> Icons.Default.LocalShipping

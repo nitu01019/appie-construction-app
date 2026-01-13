@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="salary_types">
+        <item>Per Day</item>
+        <item>Per Week</item>
+        <item>Per Month</item>
+        <item>Fixed</item>
+    </string-array>
+</resources>

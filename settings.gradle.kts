@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "CEMApp"
 include(":app")
-include(":app")

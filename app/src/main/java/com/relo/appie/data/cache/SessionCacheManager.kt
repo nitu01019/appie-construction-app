@@ -24,6 +24,9 @@ class SessionCacheManager @Inject constructor() {
     private var cachedContractors: List<UserProfile>? = null
     private var contractorsCacheTime: Long = 0L
     
+    // Profile photo URL cache (for instant display)
+    private var cachedProfilePhotoUrl: String? = null
+    
     // Cache TTL (5 minutes for most data)
     private val PROFILE_TTL = 5 * 60 * 1000L    // 5 minutes
     private val LOCATION_TTL = 10 * 60 * 1000L  // 10 minutes
@@ -85,6 +88,14 @@ class SessionCacheManager @Inject constructor() {
     // === Session Invalidation ===
     
     /**
+     * Cache user profile (used by AppPreloader)
+     */
+    fun cacheUserProfile(profile: UserProfile) {
+        cacheProfile(profile)
+        cacheProfilePhotoUrl(profile.profilePhoto)
+    }
+    
+    /**
      * Clear all caches on logout
      */
     fun clearAllCaches() {
@@ -96,6 +107,27 @@ class SessionCacheManager @Inject constructor() {
         
         cachedContractors = null
         contractorsCacheTime = 0L
+        
+        cachedProfilePhotoUrl = null
+    }
+    
+    /**
+     * Alias for clearAllCaches (for consistency with other cache managers)
+     */
+    fun clearAll() = clearAllCaches()
+    
+    // === Profile Photo URL Cache (Instant Display) ===
+    
+    /**
+     * Get cached profile photo URL for instant display
+     */
+    fun getCachedProfilePhotoUrl(): String? = cachedProfilePhotoUrl
+    
+    /**
+     * Cache profile photo URL (call after profile load)
+     */
+    fun cacheProfilePhotoUrl(url: String?) {
+        cachedProfilePhotoUrl = url
     }
     
     /**

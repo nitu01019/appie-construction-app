@@ -1,0 +1,47 @@
+{
+  "tech_stack": [
+    "Kotlin",
+    "Jetpack Compose",
+    "Room Database",
+    "Hilt",
+    "Firebase Firestore",
+    "Coroutines"
+  ],
+  "features": [
+    {
+      "name": "ChatList Feature",
+      "description": "Displays a list of workers/companions for the contractor to initiate chat.",
+      "files": [
+        "app/src/main/java/com/relo/appie/presentation/ui/chat/ChatListScreen.kt",
+        "app/src/main/java/com/relo/appie/presentation/ui/chat/ChatListViewModel.kt"
+      ]
+    },
+    {
+      "name": "Worker Management",
+      "description": "Repository for fetching worker data from Firestore/Local DB.",
+      "files": [
+        "app/src/main/java/com/relo/appie/domain/repository/WorkerRepository.kt",
+        "app/src/main/java/com/relo/appie/data/repository/WorkerRepositoryImpl.kt",
+        "app/src/main/java/com/relo/appie/domain/model/Worker.kt"
+      ]
+    },
+    {
+      "name": "Chat Feature",
+      "description": "Core messaging screen and logic.",
+      "files": [
+        "app/src/main/java/com/relo/appie/presentation/ui/chat/ChatScreen.kt",
+        "app/src/main/java/com/relo/appie/presentation/ui/chat/ChatViewModel.kt",
+        "app/src/main/java/com/relo/appie/domain/repository/ChatRepository.kt"
+      ]
+    },
+    {
+      "name": "Database",
+      "description": "Local storage for messages.",
+      "files": [
+        "app/src/main/java/com/relo/appie/data/local/database/AppDatabase.kt",
+        "app/src/main/java/com/relo/appie/data/local/dao/MessageDao.kt",
+        "app/src/main/java/com/relo/appie/data/local/entity/MessageEntity.kt"
+      ]
+    }
+  ]
+}

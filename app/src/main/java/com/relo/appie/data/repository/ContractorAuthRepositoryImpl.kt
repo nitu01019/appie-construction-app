@@ -14,16 +14,103 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 import javax.inject.Inject
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.relo.appie.util.ImageCompressor
 
 class ContractorAuthRepositoryImpl @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val storage: FirebaseStorage
+    private val storage: FirebaseStorage,
+    @ApplicationContext private val context: Context
 ) : AuthRepository {
 
     companion object {
         private const val CONTRACTORS_COLLECTION = "contractors"
         private const val PROFILE_PHOTOS_PATH = "profile_photos"
+    }
+
+    /**
+     * Check if email already exists in the system
+     */
+    override suspend fun checkEmailExists(email: String): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            val query = firestore.collection(CONTRACTORS_COLLECTION)
+                .whereEqualTo("email", email.lowercase().trim())
+                .limit(1)
+                .get()
+                .await()
+            emit(Resource.Success(!query.isEmpty))
+        } catch (e: Exception) {
+            emit(Resource.Error("Failed to validate email: ${e.message}"))
+        }
+    }
+
+    /**
+     * Check if phone already exists in the system
+     */
+    override suspend fun checkPhoneExists(phone: String): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            val normalizedPhone = phone.replace(Regex("[\\s-]"), "")
+            val query = firestore.collection(CONTRACTORS_COLLECTION)
+                .whereEqualTo("phone", normalizedPhone)
+                .limit(1)
+                .get()
+                .await()
+            emit(Resource.Success(!query.isEmpty))
+        } catch (e: Exception) {
+            emit(Resource.Error("Failed to validate phone: ${e.message}"))
+        }
+    }
+
+    /**
+     * Register user with phone number + password
+     * Uses dummy email strategy for Firebase Auth compatibility
+     */
+    override suspend fun registerWithPhone(
+        name: String,
+        phone: String,
+        password: String
+    ): Flow<Resource<Contractor>> = flow {
+        emit(Resource.Loading())
+        try {
+            val normalizedPhone = phone.replace(Regex("[\\s-]"), "")
+            // Create dummy email -> 1234567890@appie.local
+            val dummyEmail = "$normalizedPhone@appie.local"
+            
+            // Create Firebase Auth account
+            val authResult = auth.createUserWithEmailAndPassword(dummyEmail, password).await()
+            val uid = authResult.user?.uid ?: throw Exception("Failed to create user")
+
+            val contractorId = generateContractorId()
+
+            val contractor = Contractor(
+                uid = uid,
+                contractorId = contractorId,
+                name = name,
+                email = "", // Empty for phone users (they use phone for login)
+                phone = normalizedPhone,
+                role = "contractor",
+                profilePhoto = "",
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+
+            // Save to Firestore
+            firestore.collection(CONTRACTORS_COLLECTION)
+                .document(uid)
+                .set(contractor)
+                .await()
+
+            // CRITICAL: Do NOT auto-login
+            auth.signOut()
+
+            emit(Resource.Success(contractor))
+        } catch (e: Exception) {
+            emit(Resource.Error("Registration failed: ${e.message}"))
+        }
     }
 
     /**
@@ -69,6 +156,9 @@ class ContractorAuthRepositoryImpl @Inject constructor(
                 .document(uid)
                 .set(contractor)
                 .await()
+            
+            // CRITICAL: Prevent auto-login
+            auth.signOut()
 
             emit(Resource.Success(contractor))
 
@@ -143,7 +233,7 @@ class ContractorAuthRepositoryImpl @Inject constructor(
 
             // Authenticate with email + password
             val authResult = auth.signInWithEmailAndPassword(email, password).await()
-            val uid = authResult.user?.uid ?: throw Exception("Authentication failed")
+            if (authResult.user == null) throw Exception("Authentication failed")
 
             val contractor = contractorDoc.toObject(Contractor::class.java)
                 ?: throw Exception("Failed to parse contractor data")
@@ -296,12 +386,15 @@ class ContractorAuthRepositoryImpl @Inject constructor(
      * Helper: Upload profile photo to Firebase Storage
      */
     private suspend fun uploadProfilePhoto(uid: String, uri: Uri): String {
+        // Compress image before upload (reduces ~5MB to ~100KB)
+        val compressedUri = ImageCompressor.compressImage(context, uri)
+        
         val fileName = "$uid-${System.currentTimeMillis()}.jpg"
         val storageRef = storage.reference
             .child(PROFILE_PHOTOS_PATH)
             .child(fileName)
 
-        storageRef.putFile(uri).await()
+        storageRef.putFile(compressedUri).await()
         return storageRef.downloadUrl.await().toString()
     }
     
@@ -356,6 +449,23 @@ class ContractorAuthRepositoryImpl @Inject constructor(
             
         } catch (e: Exception) {
             emit(Resource.Error(e.message ?: "Google sign-in failed"))
+        }
+    }
+    override suspend fun deleteAccount(): Flow<Resource<Boolean>> = flow {
+        emit(Resource.Loading())
+        try {
+            val user = auth.currentUser
+            if (user != null) {
+                // Delete from Firestore
+                firestore.collection(CONTRACTORS_COLLECTION).document(user.uid).delete().await()
+                // Delete Auth account
+                user.delete().await()
+                emit(Resource.Success(true))
+            } else {
+                emit(Resource.Error("No user logged in"))
+            }
+        } catch (e: Exception) {
+            emit(Resource.Error(e.message ?: "Failed to delete account"))
         }
     }
 }

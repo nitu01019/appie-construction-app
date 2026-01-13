@@ -48,64 +48,33 @@ class ReportsViewModel @Inject constructor(
                 
                 _projectsWithExpensesState.value = UiState.Loading
                 
-                // Get all projects - collect until we get a Success or Error
-                projectRepository.getAllProjects(userId).collect { projectsResource ->
-                    when (projectsResource) {
-                        is Resource.Loading -> {
-                            // Keep loading
-                        }
-                        is Resource.Success -> {
-                            val projects = projectsResource.data ?: emptyList()
-                            
-                            if (projects.isEmpty()) {
-                                _projectsWithExpensesState.value = UiState.Empty
-                                return@collect
-                            }
-                            
-                            // For each project, get expenses
-                            val projectsWithExpenses = mutableListOf<ProjectWithExpenses>()
-                            
-                            for (project in projects) {
-                                var projectExpenses = emptyList<Expense>()
-                                
-                                expenseRepository.getExpensesByProject(project.projectId).collect { expensesResource ->
-                                    when (expensesResource) {
-                                        is Resource.Success -> {
-                                            projectExpenses = expensesResource.data ?: emptyList()
-                                        }
-                                        else -> {
-                                            projectExpenses = emptyList()
-                                        }
-                                    }
-                                }
-                                
-                                val totalExpenses = projectExpenses.sumOf { it.amount }
-                                
-                                // Group by category
-                                val categoryBreakdown = projectExpenses
-                                    .groupBy { it.category }
-                                    .mapValues { (_, categoryExpenses) -> 
-                                        categoryExpenses.sumOf { it.amount } 
-                                    }
-                                
-                                projectsWithExpenses.add(
-                                    ProjectWithExpenses(
-                                        project = project,
-                                        expenses = projectExpenses,
-                                        totalExpenses = totalExpenses,
-                                        categoryBreakdown = categoryBreakdown
-                                    )
-                                )
-                            }
-                            
-                            _projectsWithExpensesState.value = UiState.Success(projectsWithExpenses.toList())
-                        }
-                        is Resource.Error -> {
-                            _projectsWithExpensesState.value = UiState.Error(
-                                projectsResource.message ?: "Failed to load projects"
-                            )
-                        }
+                // Combine Projects and All Expenses for reactive reporting
+                kotlinx.coroutines.flow.combine(
+                    projectRepository.getAllProjects(userId),
+                    expenseRepository.getAllExpenses(userId)
+                ) { projectsRes, expensesRes ->
+                    val projects = (projectsRes as? Resource.Success)?.data ?: emptyList()
+                    val allExpenses = (expensesRes as? Resource.Success)?.data ?: emptyList()
+                    
+                    if (projects.isEmpty()) return@combine UiState.Empty
+                    
+                    val list = projects.map { project ->
+                        val projectExpenses = allExpenses.filter { it.projectId == project.projectId }
+                        val totalExpenses = projectExpenses.sumOf { it.amount }
+                        val categoryBreakdown = projectExpenses
+                            .groupBy { it.category }
+                            .mapValues { (_, expenses) -> expenses.sumOf { it.amount } }
+                        
+                        ProjectWithExpenses(
+                            project = project,
+                            expenses = projectExpenses,
+                            totalExpenses = totalExpenses,
+                            categoryBreakdown = categoryBreakdown
+                        )
                     }
+                    UiState.Success(list)
+                }.collect { state ->
+                    _projectsWithExpensesState.value = state
                 }
             } catch (e: Exception) {
                 _projectsWithExpensesState.value = UiState.Error(e.message ?: "Unknown error")

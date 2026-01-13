@@ -11,31 +11,33 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Primary,
-    secondary = Secondary,
-    tertiary = PrimaryLight,
+    primary = PrimaryDark,
+    secondary = SecondaryDark,
     background = BackgroundDark,
     surface = SurfaceDark,
-    error = Error,
-    onPrimary = OnPrimaryDark,
-    onSecondary = OnSecondaryDark,
-    onBackground = OnBackgroundDark,
-    onSurface = OnSurfaceDark,
-    onError = OnErrorDark
+    error = ErrorDark,
+    onPrimary = TextPrimaryDark,
+    onSecondary = TextPrimaryDark,
+    onBackground = TextPrimaryDark,
+    onSurface = TextPrimaryDark,
+    onError = TextPrimaryDark,
+    surfaceVariant = SurfaceDark,
+    onSurfaceVariant = TextSecondaryDark
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Primary,
-    secondary = Secondary,
-    tertiary = PrimaryLight,
-    background = Background,
-    surface = Surface,
-    error = Error,
-    onPrimary = OnPrimary,
-    onSecondary = OnSecondary,
-    onBackground = OnBackground,
-    onSurface = OnSurface,
-    onError = OnError
+    primary = PrimaryLight,
+    secondary = SecondaryLight,
+    background = BackgroundLight,
+    surface = SurfaceLight,
+    error = ErrorLight,
+    onPrimary = TextPrimaryDark, // White text on dark primary
+    onSecondary = TextPrimaryDark, // White text on dark secondary
+    onBackground = TextPrimaryLight,
+    onSurface = TextPrimaryLight,
+    onError = TextPrimaryDark,
+    surfaceVariant = SurfaceLight,
+    onSurfaceVariant = TextSecondaryLight
 )
 
 @Composable

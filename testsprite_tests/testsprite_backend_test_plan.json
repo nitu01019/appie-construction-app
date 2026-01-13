@@ -1,0 +1,52 @@
+[
+  {
+    "id": "TC001",
+    "title": "contractor_authentication_email_password_login",
+    "description": "Verify that contractors can successfully register and login using email and password authentication via Firebase Auth, ensuring session persistence and error handling."
+  },
+  {
+    "id": "TC002",
+    "title": "companion_otp_authentication_with_otp_sent_to_contractor",
+    "description": "Test the phone number OTP authentication flow for companion workers, including OTP delivery to the contractor for approval and successful login."
+  },
+  {
+    "id": "TC003",
+    "title": "companion_permission_request_after_otp_login",
+    "description": "Validate that location and camera permissions are requested with clear explanations immediately after companion OTP login and before attendance check-in/out."
+  },
+  {
+    "id": "TC004",
+    "title": "contractor_dashboard_load_and_display_stats",
+    "description": "Ensure the contractor dashboard loads within 2 seconds and displays accurate real-time statistics such as worker count, project count, attendance percentage, and financial summaries."
+  },
+  {
+    "id": "TC005",
+    "title": "companion_home_check_in_out_with_auto_capture_camera",
+    "description": "Verify that companions can check-in and check-out using the smart auto-capture camera with ML Kit face detection and 15-second timeout, capturing photo and geolocation correctly."
+  },
+  {
+    "id": "TC006",
+    "title": "smart_auto_capture_camera_face_detection_and_timer",
+    "description": "Test the auto-capture camera functionality to ensure it triggers photo capture either on successful face detection within 15 seconds or on timer expiry, and uploads photo under 2MB."
+  },
+  {
+    "id": "TC007",
+    "title": "online_attendance_dashboard_real_time_updates",
+    "description": "Validate that the online attendance dashboard for contractors shows real-time attendance status of all companions with filtering and date selection features."
+  },
+  {
+    "id": "TC008",
+    "title": "companion_detail_view_profile_and_attendance_history",
+    "description": "Check that the companion detail screen displays accurate profile information, attendance history, and earnings statistics."
+  },
+  {
+    "id": "TC009",
+    "title": "worker_management_crud_operations",
+    "description": "Test the CRUD operations for managing companion workers including adding new workers, listing with filters, editing details, and preventing duplicate phone numbers."
+  },
+  {
+    "id": "TC010",
+    "title": "project_management_create_view_and_update_projects",
+    "description": "Verify that contractors can create new projects, view project details, and update project statuses such as active, completed, or on hold."
+  }
+]

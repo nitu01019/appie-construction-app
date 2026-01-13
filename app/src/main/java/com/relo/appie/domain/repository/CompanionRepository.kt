@@ -35,13 +35,41 @@ interface CompanionRepository {
     suspend fun hasCompanionProfile(userId: String): Boolean
     
     /**
-     * Record check-in timestamp for companion
+     * Record check-in timestamp for companion with photo and location
+     * @param companionId The companion's ID
+     * @param photoUri Optional photo URI (can be empty string if not captured)
+     * @param latitude Location latitude (0.0 if not available)
+     * @param longitude Location longitude (0.0 if not available)
      */
-    suspend fun checkIn(companionId: String): Flow<Resource<Long>>
+    suspend fun checkIn(
+        companionId: String, 
+        photoUri: String = "", 
+        latitude: Double = 0.0, 
+        longitude: Double = 0.0
+    ): Flow<Resource<Long>>
     
     /**
-     * Record check-out timestamp for companion  
+     * Record check-out timestamp for companion with photo and location
+     * @param companionId The companion's ID  
+     * @param photoUri Optional photo URI (can be empty string if not captured)
+     * @param latitude Location latitude (0.0 if not available)
+     * @param longitude Location longitude (0.0 if not available)
      */
-    suspend fun checkOut(companionId: String): Flow<Resource<Long>>
+    suspend fun checkOut(
+        companionId: String,
+        photoUri: String = "",
+        latitude: Double = 0.0,
+        longitude: Double = 0.0
+    ): Flow<Resource<Long>>
+    
+    /**
+     * Remove companion from manager's team
+     * This removes the companion record and their association with the manager
+     * The companion can be re-added later by the same or different manager
+     * 
+     * @param companionId The companion's ID to remove
+     * @param contractorId The manager's ID (for verification)
+     */
+    suspend fun removeCompanion(companionId: String, contractorId: String): Flow<Resource<Unit>>
 }
 
