@@ -1,6 +1,7 @@
 package com.relo.appie.presentation.ui.companion
 
 import com.relo.appie.domain.model.*
+import com.relo.appie.domain.model.DailyWorkerCount
 import org.junit.Test
 import org.junit.Assert.*
 import org.junit.Before
@@ -443,15 +444,228 @@ class CompanionViewModelTest {
     fun test30_attendanceUiState_stateTransitionsAreCorrect() {
         // Simulate state transitions
         var state: AttendanceUiState = AttendanceUiState.Loading
-        assertTrue("Initial state should be Loading", state is AttendanceUiState.Loading)
+        assertEquals("Initial state should be Loading", AttendanceUiState.Loading, state)
         
         state = AttendanceUiState.CanCheckIn
-        assertTrue("After loading, should be CanCheckIn", state is AttendanceUiState.CanCheckIn)
+        assertEquals("After loading, should be CanCheckIn", AttendanceUiState.CanCheckIn, state)
         
-        state = AttendanceUiState.CheckedIn(System.currentTimeMillis())
-        assertTrue("After check-in, should be CheckedIn", state is AttendanceUiState.CheckedIn)
+        val checkedInState = AttendanceUiState.CheckedIn(System.currentTimeMillis())
+        state = checkedInState
+        assertNotNull("After check-in, state should not be null", (state as? AttendanceUiState.CheckedIn)?.checkInTime)
         
         state = AttendanceUiState.CheckedOut
-        assertTrue("After check-out, should be CheckedOut", state is AttendanceUiState.CheckedOut)
+        assertEquals("After check-out, should be CheckedOut", AttendanceUiState.CheckedOut, state)
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // TEST SUITE 7: CHECKOUT FLOW TESTS (Tests 31-45)
+    // Daily Worker Count & Project Selection during Checkout
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    @Test
+    fun test31_workerCountSubmitState_idleIsDefault() {
+        val state: WorkerCountSubmitState = WorkerCountSubmitState.Idle
+        assertTrue("Default state should be Idle", state is WorkerCountSubmitState.Idle)
+    }
+    
+    @Test
+    fun test32_workerCountSubmitState_submittingState() {
+        val state: WorkerCountSubmitState = WorkerCountSubmitState.Submitting
+        assertTrue("Submitting state should be WorkerCountSubmitState.Submitting", state is WorkerCountSubmitState.Submitting)
+    }
+    
+    @Test
+    fun test33_workerCountSubmitState_successContainsWorkerCount() {
+        val workerCount = DailyWorkerCount(
+            id = "test_count_1",
+            projectId = "project_1",
+            projectName = "Test Project",
+            maleWorkerCount = 5,
+            maleWorkerDailyWage = 500.0,
+            femaleWorkerCount = 3,
+            femaleWorkerDailyWage = 450.0,
+            masonCount = 2,
+            masonDailyWage = 800.0
+        ).calculateTotals()
+        
+        val state = WorkerCountSubmitState.Success(workerCount)
+        
+        // Verify state is created correctly
+        assertNotNull("Success state should not be null", state)
+        assertEquals("Worker count should match", workerCount, state.workerCount)
+        assertEquals("Total workers should be 10", 10, state.workerCount.totalWorkers)
+    }
+    
+    @Test
+    fun test34_workerCountSubmitState_errorContainsMessage() {
+        val errorMessage = "Network error occurred"
+        val state = WorkerCountSubmitState.Error(errorMessage)
+        
+        // Verify error state is created correctly
+        assertNotNull("Error state should not be null", state)
+        assertEquals("Error message should match", errorMessage, state.message)
+    }
+    
+    @Test
+    fun test35_dailyWorkerCount_calculateTotals() {
+        val count = DailyWorkerCount(
+            maleWorkerCount = 5,
+            maleWorkerDailyWage = 500.0,
+            femaleWorkerCount = 3,
+            femaleWorkerDailyWage = 450.0,
+            masonCount = 2,
+            masonDailyWage = 800.0
+        ).calculateTotals()
+        
+        assertEquals("Male total wage should be 2500", 2500.0, count.maleWorkerTotalWage, 0.01)
+        assertEquals("Female total wage should be 1350", 1350.0, count.femaleWorkerTotalWage, 0.01)
+        assertEquals("Mason total wage should be 1600", 1600.0, count.masonTotalWage, 0.01)
+        assertEquals("Total workers should be 10", 10, count.totalWorkers)
+        assertEquals("Total wage for day should be 5450", 5450.0, count.totalWageForDay, 0.01)
+    }
+    
+    @Test
+    fun test36_dailyWorkerCount_isValidWithWorkers() {
+        val count = DailyWorkerCount(maleWorkerCount = 1)
+        assertTrue("Count with at least 1 worker should be valid", count.isValid())
+    }
+    
+    @Test
+    fun test37_dailyWorkerCount_isValidWithZeroWorkers() {
+        val count = DailyWorkerCount()
+        // Empty count is still valid (companion checking out without workers)
+        assertFalse("Empty count should be invalid for isValid check", count.isValid())
+    }
+    
+    @Test
+    fun test38_dailyWorkerCount_notificationSummaryFormat() {
+        val count = DailyWorkerCount(
+            maleWorkerCount = 5,
+            femaleWorkerCount = 3,
+            masonCount = 2
+        )
+        
+        val summary = count.getNotificationSummary()
+        assertTrue("Summary should contain Male count", summary.contains("5 Male"))
+        assertTrue("Summary should contain Female count", summary.contains("3 Female"))
+        assertTrue("Summary should contain Mason count", summary.contains("2 Mason"))
+    }
+    
+    @Test
+    fun test39_dailyWorkerCount_wageSummaryFormat() {
+        val count = DailyWorkerCount(
+            maleWorkerCount = 5,
+            maleWorkerDailyWage = 500.0,
+            femaleWorkerCount = 3,
+            femaleWorkerDailyWage = 450.0,
+            masonCount = 2,
+            masonDailyWage = 800.0
+        ).calculateTotals()
+        
+        val wageSummary = count.getWageSummary()
+        assertEquals("Wage summary should be ₹5450", "₹5450", wageSummary)
+    }
+    
+    @Test
+    fun test40_dailyWorkerCount_createEmptyForProject() {
+        val count = DailyWorkerCount.createEmpty(
+            projectId = "project_123",
+            projectName = "Site Alpha",
+            companionId = "companion_456",
+            companionName = "John Doe",
+            managerId = "manager_789",
+            dateString = "2024-01-15"
+        )
+        
+        assertEquals("Project ID should match", "project_123", count.projectId)
+        assertEquals("Project name should match", "Site Alpha", count.projectName)
+        assertEquals("Companion ID should match", "companion_456", count.companionId)
+        assertEquals("Companion name should match", "John Doe", count.companionName)
+        assertEquals("Manager ID should match", "manager_789", count.managerId)
+        assertEquals("Date string should match", "2024-01-15", count.dateString)
+        assertEquals("Total workers should be 0", 0, count.totalWorkers)
+    }
+    
+    @Test
+    fun test41_checkoutFlow_stateTransitions() {
+        // Test that all state types can be instantiated correctly
+        val idleState = WorkerCountSubmitState.Idle
+        val submittingState = WorkerCountSubmitState.Submitting
+        val workerCount = DailyWorkerCount(maleWorkerCount = 3).calculateTotals()
+        val successState = WorkerCountSubmitState.Success(workerCount)
+        
+        // Verify each state is the expected type
+        assertEquals("Idle should be Idle object", WorkerCountSubmitState.Idle, idleState)
+        assertEquals("Submitting should be Submitting object", WorkerCountSubmitState.Submitting, submittingState)
+        assertNotNull("Success state should not be null", successState)
+        assertEquals("Success should contain worker count", workerCount, successState.workerCount)
+    }
+    
+    @Test
+    fun test42_checkoutFlow_errorRecovery() {
+        // Test error state creation and message extraction
+        val errorState = WorkerCountSubmitState.Error("Network timeout")
+        
+        // Verify error state contains correct message
+        assertNotNull("Error state should not be null", errorState)
+        assertEquals("Error message should match", "Network timeout", errorState.message)
+        
+        // Test that success state can be created after error (recovery scenario)
+        val workerCount = DailyWorkerCount(maleWorkerCount = 5).calculateTotals()
+        val successState = WorkerCountSubmitState.Success(workerCount)
+        
+        // Verify success state is valid
+        assertNotNull("Success state should not be null", successState)
+        assertEquals("Worker count should match", workerCount, successState.workerCount)
+        assertEquals("Total workers should be 5", 5, successState.workerCount.totalWorkers)
+    }
+    
+    @Test
+    fun test43_dailyWorkerCount_idGenerationFormat() {
+        val count = DailyWorkerCount.createEmpty(
+            projectId = "proj_001",
+            projectName = "Test",
+            companionId = "comp_001",
+            companionName = "Worker",
+            managerId = "mgr_001",
+            dateString = "2024-01-20"
+        )
+        
+        // ID format: {projectId}_{dateString}_{companionId}
+        assertEquals("ID should follow format", "proj_001_2024-01-20_comp_001", count.id)
+    }
+    
+    @Test
+    fun test44_dailyWorkerCount_partialWorkerEntry() {
+        // Only masons entered
+        val count = DailyWorkerCount(
+            maleWorkerCount = 0,
+            femaleWorkerCount = 0,
+            masonCount = 5,
+            masonDailyWage = 1000.0
+        ).calculateTotals()
+        
+        assertEquals("Total workers should be 5 (masons only)", 5, count.totalWorkers)
+        assertEquals("Total wage should be 5000 (masons only)", 5000.0, count.totalWageForDay, 0.01)
+        assertTrue("Count should be valid with only masons", count.isValid())
+    }
+    
+    @Test
+    fun test45_dailyWorkerCount_largeScaleCount() {
+        // Test with large numbers (scalability)
+        val count = DailyWorkerCount(
+            maleWorkerCount = 500,
+            maleWorkerDailyWage = 600.0,
+            femaleWorkerCount = 300,
+            femaleWorkerDailyWage = 550.0,
+            masonCount = 100,
+            masonDailyWage = 900.0
+        ).calculateTotals()
+        
+        assertEquals("Total workers should be 900", 900, count.totalWorkers)
+        assertEquals("Male total should be 300000", 300000.0, count.maleWorkerTotalWage, 0.01)
+        assertEquals("Female total should be 165000", 165000.0, count.femaleWorkerTotalWage, 0.01)
+        assertEquals("Mason total should be 90000", 90000.0, count.masonTotalWage, 0.01)
+        assertEquals("Grand total should be 555000", 555000.0, count.totalWageForDay, 0.01)
     }
 }

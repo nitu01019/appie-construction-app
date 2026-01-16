@@ -198,11 +198,11 @@ class ImageCacheManager @Inject constructor(
     /**
      * Get cache statistics for debugging
      */
-    fun getCacheStats(): CacheStats {
+    fun getCacheStats(): ImageCacheStats {
         val diskSize = diskCacheDir.listFiles()?.sumOf { it.length() } ?: 0L
         val diskCount = diskCacheDir.listFiles()?.size ?: 0
         
-        return CacheStats(
+        return ImageCacheStats(
             memoryCacheSize = memoryCache.size(),
             memoryCacheMaxSize = memoryCache.maxSize(),
             diskCacheSize = diskSize,
@@ -249,9 +249,9 @@ class ImageCacheManager @Inject constructor(
 }
 
 /**
- * Cache statistics for monitoring
+ * Image cache statistics for monitoring
  */
-data class CacheStats(
+data class ImageCacheStats(
     val memoryCacheSize: Int,
     val memoryCacheMaxSize: Int,
     val diskCacheSize: Long,

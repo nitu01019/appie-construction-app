@@ -2,6 +2,7 @@ package com.relo.appie.presentation.ui.dashboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,8 @@ fun GlassDashboardScreen(
     onNavigateToCompanionMap: () -> Unit,
     onNavigateToReminders: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    onNavigateToNotifications: () -> Unit = {},
+    notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
     // Safe click handler to prevent multiple rapid clicks
@@ -62,7 +65,9 @@ fun GlassDashboardScreen(
             GlassTopBar(
                 userProfile = userProfile,
                 onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile
+                onProfileClick = onNavigateToProfile,
+                onNotificationsClick = onNavigateToNotifications,
+                notificationCount = notificationCount
             )
         },
         containerColor = Color.Transparent
@@ -85,8 +90,27 @@ fun GlassDashboardScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                flingBehavior = ScrollableDefaults.flingBehavior()
             ) {
+            
+            // ═══════════════════════════════════════════════════════════════════════════════
+            // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
+            // ═══════════════════════════════════════════════════════════════════════════════
+            item(key = "realtime_notifications") {
+                val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                if (contractorId.isNotEmpty()) {
+                    RealtimeNotificationListener(contractorId = contractorId)
+                }
+            }
+            
+            // OTP Notification Card (for worker login requests)
+            item(key = "otp_notifications") {
+                val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                if (contractorId.isNotEmpty()) {
+                    OtpNotificationCard(contractorId = contractorId)
+                }
+            }
             
             // Welcome Card with Gradient
             item(key = "welcome") {
@@ -293,7 +317,9 @@ fun GlassDashboardScreen(
 private fun GlassTopBar(
     userProfile: UserProfile?,
     onMenuClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onNotificationsClick: () -> Unit = {},
+    notificationCount: Int = 0
 ) {
     TopAppBar(
         title = {
@@ -322,6 +348,15 @@ private fun GlassTopBar(
             }
         },
         actions = {
+            // Notification Bell
+            NotificationBell(
+                unreadCount = notificationCount,
+                onClick = onNotificationsClick,
+                iconTint = GlassTextPrimary,
+                badgeColor = GlassAccentPink
+            )
+            
+            // Profile
             IconButton(onClick = onProfileClick) {
                 Box(
                     modifier = Modifier

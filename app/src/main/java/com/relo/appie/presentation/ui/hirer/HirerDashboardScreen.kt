@@ -19,8 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.RequirementPosting
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.PostingCardSkeleton
 
 /**
  * Main dashboard for Hirers/Recruiters.
@@ -36,9 +38,10 @@ fun HirerDashboardScreen(
     onNavigateToFindWorker: () -> Unit,
     viewModel: HirerViewModel = hiltViewModel()
 ) {
-    val statsState by viewModel.stats.collectAsState()
-    val postingsState by viewModel.myPostings.collectAsState()
-    val profileState by viewModel.hirerProfile.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection
+    val statsState by viewModel.stats.collectAsStateWithLifecycle()
+    val postingsState by viewModel.myPostings.collectAsStateWithLifecycle()
+    val profileState by viewModel.hirerProfile.collectAsStateWithLifecycle()
 
     // Refresh on entry
     LaunchedEffect(Unit) {
@@ -214,7 +217,11 @@ fun HirerDashboardScreen(
                             EmptyPostingsCard(onNavigateToCreate)
                         }
                     } else {
-                        items(postings) { posting ->
+                        // OPTIMIZATION: Use key for efficient recomposition
+                        items(
+                            items = postings,
+                            key = { it.requirementId }
+                        ) { posting ->
                             DashboardPostingItem(
                                 posting = posting,
                                 onClick = { onNavigateToPostingDetail(posting.requirementId) }
@@ -224,10 +231,10 @@ fun HirerDashboardScreen(
                     }
                 }
                 is UiState.Loading -> {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                    // Show skeleton loading instead of spinner
+                    items(3) {
+                        PostingCardSkeleton()
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
                 is UiState.Error -> {

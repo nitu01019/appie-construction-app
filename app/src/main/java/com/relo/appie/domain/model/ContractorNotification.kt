@@ -16,7 +16,10 @@ data class ContractorNotification(
     val message: String = "",
     val read: Boolean = false,
     val actionPayload: Map<String, String> = emptyMap(),
-    @ServerTimestamp val timestamp: Timestamp? = null
+    @ServerTimestamp val timestamp: Timestamp? = null,
+    val companionId: String? = null,
+    val projectId: String? = null,
+    val companionName: String? = null
 )
 
 

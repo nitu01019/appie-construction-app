@@ -20,8 +20,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.presentation.theme.DeepNavy
 import com.relo.appie.presentation.theme.DeepPurple
+import com.relo.appie.presentation.components.WorkerCardSkeleton
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -46,7 +48,8 @@ fun CompanionChatListScreen(
     onNavigateToProjectChat: (String, String) -> Unit,
     viewModel: CompanionChatListViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     
     Scaffold(
         topBar = {
@@ -81,11 +84,14 @@ fun CompanionChatListScreen(
                 .padding(paddingValues)
         ) {
             if (uiState.isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                // Show skeleton loading instead of spinner
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator()
+                    repeat(5) { WorkerCardSkeleton() }
                 }
             } else {
                 LazyColumn(
@@ -100,7 +106,11 @@ fun CompanionChatListScreen(
                             iconBackgroundColor = WhatsAppGreen,
                             unreadCount = uiState.globalChatUnreadCount,
                             lastMessageTime = uiState.globalChatLastMessageTime,
-                            onClick = onNavigateToGlobalChat
+                            onClick = {
+                                // Auto-clear badge when opening chat
+                                viewModel.markChatAsRead("", isGlobalChat = true)
+                                onNavigateToGlobalChat()
+                            }
                         )
                         Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 0.5.dp)
                     }
@@ -115,6 +125,8 @@ fun CompanionChatListScreen(
                             unreadCount = projectChat.unreadCount,
                             lastMessageTime = projectChat.lastMessageTime,
                             onClick = {
+                                // Auto-clear badge when opening chat
+                                viewModel.markChatAsRead(projectChat.projectId, isGlobalChat = false)
                                 onNavigateToProjectChat(
                                     projectChat.projectId,
                                     projectChat.projectName

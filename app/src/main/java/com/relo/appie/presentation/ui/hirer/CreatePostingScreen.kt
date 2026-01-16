@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.Location
 import com.relo.appie.domain.model.SkillCategory
 import com.relo.appie.domain.model.UiState
@@ -46,7 +47,8 @@ fun CreatePostingScreen(
     // Using a default location for Delhi for now if not available
     val location by remember { mutableStateOf(Location(28.6139, 77.2090, "Delhi", "Connaught Place")) }
 
-    val operationStatus by viewModel.operationStatus.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection
+    val operationStatus by viewModel.operationStatus.collectAsStateWithLifecycle()
     
     LaunchedEffect(operationStatus) {
         if (operationStatus is UiState.Success) {

@@ -21,5 +21,6 @@ enum class NotificationType {
     INFO,
     ALERT,
     CHECKIN,
-    CHECKOUT
+    CHECKOUT,
+    WORKER_COUNT
 }

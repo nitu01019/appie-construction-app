@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.UiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,8 +29,9 @@ fun HirerProfileScreen(
     onLogout: () -> Unit,
     viewModel: HirerViewModel = hiltViewModel()
 ) {
-    val profileState by viewModel.hirerProfile.collectAsState()
-    val statsState by viewModel.stats.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection
+    val profileState by viewModel.hirerProfile.collectAsStateWithLifecycle()
+    val statsState by viewModel.stats.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.fetchHirerProfile()

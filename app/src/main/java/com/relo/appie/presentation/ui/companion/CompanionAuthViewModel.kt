@@ -54,22 +54,34 @@ class CompanionAuthViewModel @Inject constructor(
      * Does NOT depend on app reinstall or local cache
      */
     fun sendOtp(phone: String) {
+        android.util.Log.d("OTP_DEBUG", "═══════════════════════════════════════════════════")
+        android.util.Log.d("OTP_DEBUG", "📱 CompanionAuthViewModel.sendOtp() called")
+        android.util.Log.d("OTP_DEBUG", "   - phone: $phone")
+        
         viewModelScope.launch {
             _otpSendState.value = UiState.Loading
+            android.util.Log.d("OTP_DEBUG", "📱 Calling workerRepository.sendOtpToPhone...")
+            
             workerRepository.sendOtpToPhone(phone).collect { resource ->
+                android.util.Log.d("OTP_DEBUG", "📱 Got resource: $resource")
+                
                 when (resource) {
                     is Resource.Success -> {
                         val result = resource.data
+                        android.util.Log.d("OTP_DEBUG", "✅ Success: status=${result?.status}, message=${result?.message}")
                         if (result != null) {
                             _otpSendState.value = UiState.Success(result)
                         } else {
+                            android.util.Log.e("OTP_DEBUG", "❌ Result is null!")
                             _otpSendState.value = UiState.Error("Unknown error")
                         }
                     }
                     is Resource.Error -> {
+                        android.util.Log.e("OTP_DEBUG", "❌ Error: ${resource.message}")
                         _otpSendState.value = UiState.Error(resource.message ?: "Failed to send OTP")
                     }
                     is Resource.Loading -> {
+                        android.util.Log.d("OTP_DEBUG", "⏳ Loading...")
                         _otpSendState.value = UiState.Loading
                     }
                 }
@@ -85,12 +97,22 @@ class CompanionAuthViewModel @Inject constructor(
                     is Resource.Success -> {
                         resource.data?.let { profile ->
                             // Save session with timestamp and contractorId for chat functionality
+                            // CRITICAL: contractorId must be the manager's ID, NOT the worker's own ID
+                            val resolvedContractorId = if (profile.contractorId.isNotEmpty()) {
+                                profile.contractorId
+                            } else {
+                                // Log warning - this is a data issue that should be fixed
+                                android.util.Log.w("CompanionAuth", "⚠️ Worker ${profile.workerId} has no contractorId! Chat features may not work.")
+                                profile.contractorId // Use empty string, don't fall back to userId
+                            }
+                            
                             sessionManager.setCompanionSession(
                                 workerId = profile.workerId,
                                 phone = profile.phone,
                                 name = profile.name,
-                                contractorId = profile.contractorId.ifEmpty { profile.userId }
+                                contractorId = resolvedContractorId
                             )
+                            android.util.Log.d("CompanionAuth", "✅ Session saved: workerId=${profile.workerId}, contractorId=$resolvedContractorId")
                             _loginState.value = UiState.Success(profile)
                         } ?: run {
                              _loginState.value = UiState.Error("Unknown error")

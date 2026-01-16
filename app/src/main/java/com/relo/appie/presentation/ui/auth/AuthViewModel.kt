@@ -487,7 +487,8 @@ class AuthViewModel @Inject constructor(
      * Email validation helper
      */
     private fun isValidEmail(email: String): Boolean {
-        return email.endsWith("@appie.local") || android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()
+        return email.endsWith("@appie.local") || 
+            (android.util.Patterns.EMAIL_ADDRESS?.matcher(email)?.matches() ?: email.contains("@"))
     }
     
     /**

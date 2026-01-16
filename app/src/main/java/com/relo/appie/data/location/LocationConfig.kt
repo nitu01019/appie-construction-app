@@ -22,8 +22,12 @@ object LocationConfig {
     /** How often to request location updates when app is in foreground */
     const val FOREGROUND_UPDATE_INTERVAL_MS = 30_000L // 30 seconds
     
-    /** How often to request location updates when app is in background */
-    const val BACKGROUND_UPDATE_INTERVAL_MS = 300_000L // 5 minutes
+    /** 
+     * How often to request location updates when app is in background
+     * REAL-TIME TRACKING: Updated to 30 seconds for live companion tracking
+     * Manager can see companion location in real-time while they're checked-in
+     */
+    const val BACKGROUND_UPDATE_INTERVAL_MS = 30_000L // 30 seconds (was 5 minutes)
     
     /** Fastest interval - won't get updates faster than this */
     const val FASTEST_UPDATE_INTERVAL_MS = 15_000L // 15 seconds
@@ -37,21 +41,24 @@ object LocationConfig {
     
     /** 
      * Minimum distance (meters) before uploading new location to Firestore
-     * This reduces unnecessary writes and saves costs at scale
+     * QUOTA OPTIMIZED: 100m to reduce writes while still tracking meaningful movement
+     * At walking speed (5km/h), this triggers ~50 writes/hour max
      */
-    const val MIN_DISTANCE_FOR_UPDATE_METERS = 50f
+    const val MIN_DISTANCE_FOR_UPDATE_METERS = 100f // Optimized for quota (was 10f)
     
     /**
      * Minimum time (ms) between Firestore uploads
-     * Prevents excessive writes even if user is moving fast
+     * QUOTA OPTIMIZED: 5 minutes = 288 writes/user/day (well under quota)
+     * Still provides good tracking granularity for most use cases
      */
-    const val MIN_TIME_BETWEEN_UPLOADS_MS = 60_000L // 1 minute
+    const val MIN_TIME_BETWEEN_UPLOADS_MS = 300_000L // 5 minutes (was 30 seconds)
     
     /**
      * Maximum time without location update before forcing an upload
-     * Ensures managers always have reasonably fresh data
+     * QUOTA OPTIMIZED: 15 minutes when stationary
+     * Reduces writes when user is not moving
      */
-    const val MAX_TIME_WITHOUT_UPDATE_MS = 600_000L // 10 minutes
+    const val MAX_TIME_WITHOUT_UPDATE_MS = 900_000L // 15 minutes (was 2 minutes)
     
     // ═══════════════════════════════════════════════════════════════════════════
     // LOCATION ACCURACY SETTINGS

@@ -3,6 +3,7 @@ package com.relo.appie.presentation.ui.dashboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.components.rememberSafeClickHandler
+import com.relo.appie.presentation.components.RealtimeNotificationListener
+import com.relo.appie.presentation.components.OtpNotificationCard
+import com.relo.appie.presentation.components.NotificationBell
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -70,6 +74,8 @@ fun GradientDashboardScreen(
     onNavigateToCompanionMap: () -> Unit,
     onNavigateToReminders: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    onNavigateToNotifications: () -> Unit = {},
+    notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
     // Safe click handler to prevent multiple rapid clicks
@@ -80,7 +86,9 @@ fun GradientDashboardScreen(
             GradientTopBar(
                 userProfile = userProfile,
                 onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile
+                onProfileClick = onNavigateToProfile,
+                onNotificationsClick = onNavigateToNotifications,
+                notificationCount = notificationCount
             )
         },
         containerColor = Color.Transparent
@@ -94,8 +102,27 @@ fun GradientDashboardScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                flingBehavior = ScrollableDefaults.flingBehavior()
             ) {
+                // ═══════════════════════════════════════════════════════════════════════════════
+                // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
+                // ═══════════════════════════════════════════════════════════════════════════════
+                item(key = "realtime_notifications") {
+                    val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                    if (contractorId.isNotEmpty()) {
+                        RealtimeNotificationListener(contractorId = contractorId)
+                    }
+                }
+                
+                // OTP Notification Card (for worker login requests)
+                item(key = "otp_notifications") {
+                    val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                    if (contractorId.isNotEmpty()) {
+                        OtpNotificationCard(contractorId = contractorId)
+                    }
+                }
+                
                 // Hero Welcome Card
                 item(key = "hero") {
                     GradientHeroCard(
@@ -241,7 +268,9 @@ fun GradientDashboardScreen(
 private fun GradientTopBar(
     userProfile: UserProfile?,
     onMenuClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onNotificationsClick: () -> Unit = {},
+    notificationCount: Int = 0
 ) {
     TopAppBar(
         title = {
@@ -270,6 +299,15 @@ private fun GradientTopBar(
             }
         },
         actions = {
+            // Notification Bell with gradient colors
+            NotificationBell(
+                unreadCount = notificationCount,
+                onClick = onNotificationsClick,
+                iconTint = GradientTextPrimary,
+                badgeColor = Color(0xFFFF6B6B) // Coral red for gradient theme
+            )
+            
+            // Profile
             IconButton(onClick = onProfileClick) {
                 Box(
                     modifier = Modifier

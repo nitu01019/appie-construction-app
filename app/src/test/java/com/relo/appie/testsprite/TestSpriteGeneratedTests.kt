@@ -29,8 +29,11 @@ class TestSpriteGeneratedTests {
         }
         
         invalidEmails.forEach { email ->
-            assertFalse("$email should be invalid", 
-                email.isNotBlank() && email.contains("@") && email.substringAfter("@").contains("."))
+            val isValidEmail = email.isNotBlank() && 
+                email.contains("@") && 
+                email.substringBefore("@").isNotEmpty() &&
+                email.substringAfter("@").contains(".")
+            assertFalse("$email should be invalid", isValidEmail)
         }
     }
     

@@ -32,6 +32,14 @@ class PresenceService @Inject constructor(
     private var currentUserId: String? = null
     private var currentUserName: String? = null
     private var currentChatId: String? = null
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // TYPING DEBOUNCE - Prevents excessive Firebase writes
+    // Only write to DB when typing state CHANGES, not on every keystroke
+    // ═══════════════════════════════════════════════════════════════════════
+    private var isCurrentlyTyping = false
+    private var lastTypingWriteTime = 0L
+    private val minTypingWriteIntervalMs = 3000L  // Write at most every 3 seconds
 
     /**
      * Initialize presence tracking for a user.
@@ -100,6 +108,9 @@ class PresenceService @Inject constructor(
      * Call when user enters a chat screen
      */
     fun enterChat(chatId: String) {
+        // Reset typing state for new chat
+        isCurrentlyTyping = false
+        lastTypingWriteTime = 0L
         currentChatId = chatId
     }
 
@@ -110,33 +121,79 @@ class PresenceService @Inject constructor(
         val userId = currentUserId ?: return
         val chatId = currentChatId ?: return
         
-        serviceScope.launch {
-            chatDataSource.setTyping(userId, chatId, typing = false)
+        // Only write if we were typing
+        if (isCurrentlyTyping) {
+            serviceScope.launch {
+                chatDataSource.setTyping(userId, chatId, typing = false)
+            }
         }
+        
+        // Reset state
+        isCurrentlyTyping = false
+        lastTypingWriteTime = 0L
         currentChatId = null
     }
 
     /**
      * Call when user starts typing
+     * OPTIMIZED: Only writes to Firebase if:
+     * 1. Not already marked as typing, OR
+     * 2. Last write was more than 3 seconds ago (refresh for long typing sessions)
      */
     fun startTyping() {
-        val userId = currentUserId ?: return
-        val chatId = currentChatId ?: return
+        val userId = currentUserId
+        val chatId = currentChatId
         
-        serviceScope.launch {
-            chatDataSource.setTyping(userId, chatId, typing = true, userName = currentUserName)
+        if (userId == null) {
+            android.util.Log.w("PresenceService", "⚠️ startTyping() - userId is null, skipping")
+            return
         }
+        if (chatId == null) {
+            android.util.Log.w("PresenceService", "⚠️ startTyping() - chatId is null, skipping")
+            return
+        }
+        
+        val now = System.currentTimeMillis()
+        val timeSinceLastWrite = now - lastTypingWriteTime
+        
+        // Only write to DB if state changed OR it's been a while (refresh)
+        if (!isCurrentlyTyping || timeSinceLastWrite > minTypingWriteIntervalMs) {
+            android.util.Log.d("PresenceService", "✏️ startTyping: userId=$userId, chatId=$chatId (writing to DB)")
+            isCurrentlyTyping = true
+            lastTypingWriteTime = now
+            
+            serviceScope.launch {
+                chatDataSource.setTyping(userId, chatId, typing = true, userName = currentUserName)
+            }
+        }
+        // If already typing and wrote recently, skip DB write (debounced)
     }
 
     /**
      * Call when user stops typing (after debounce)
+     * OPTIMIZED: Only writes to Firebase if currently marked as typing
      */
     fun stopTyping() {
-        val userId = currentUserId ?: return
-        val chatId = currentChatId ?: return
+        val userId = currentUserId
+        val chatId = currentChatId
         
-        serviceScope.launch {
-            chatDataSource.setTyping(userId, chatId, typing = false, userName = null)
+        if (userId == null) {
+            android.util.Log.w("PresenceService", "⚠️ stopTyping() - userId is null, skipping")
+            return
+        }
+        if (chatId == null) {
+            android.util.Log.w("PresenceService", "⚠️ stopTyping() - chatId is null, skipping")
+            return
+        }
+        
+        // Only write to DB if we were actually typing
+        if (isCurrentlyTyping) {
+            android.util.Log.d("PresenceService", "🛑 stopTyping: userId=$userId, chatId=$chatId (writing to DB)")
+            isCurrentlyTyping = false
+            
+            serviceScope.launch {
+                chatDataSource.setTyping(userId, chatId, typing = false, userName = null)
+            }
         }
     }
     

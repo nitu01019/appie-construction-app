@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+@file:Suppress("UNUSED_VARIABLE", "RedundantExplicitType", "RedundantNullableReturnType")
 package com.relo.appie.util
 
 import androidx.compose.runtime.*
@@ -75,6 +77,7 @@ fun <T> Flow<T>.throttle(intervalMs: Long): Flow<T> = flow {
  * Debounce with leading edge
  * Emits immediately, then debounces subsequent values
  */
+@Suppress("VARIABLE_WITH_REDUNDANT_INITIALIZER")
 fun <T> Flow<T>.debounceLeading(delayMs: Long): Flow<T> = flow {
     var lastEmissionTime = 0L
     var pendingValue: T? = null

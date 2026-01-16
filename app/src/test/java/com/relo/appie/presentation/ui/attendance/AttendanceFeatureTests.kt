@@ -115,15 +115,18 @@ class AttendanceFeatureTests {
 
     /**
      * Test 6: Verify attendance status enum values
+     * Updated: Now includes CHECKED_IN and CHECKED_OUT for real-time attendance tracking
      */
     @Test
     fun test06_attendanceStatus_allValuesExist() {
         val statuses = AttendanceStatus.values()
         
-        assertEquals(3, statuses.size)
+        assertEquals(5, statuses.size)
         assertTrue(statuses.contains(AttendanceStatus.PRESENT))
         assertTrue(statuses.contains(AttendanceStatus.ABSENT))
         assertTrue(statuses.contains(AttendanceStatus.HALF_DAY))
+        assertTrue(statuses.contains(AttendanceStatus.CHECKED_IN))
+        assertTrue(statuses.contains(AttendanceStatus.CHECKED_OUT))
     }
 
     /**

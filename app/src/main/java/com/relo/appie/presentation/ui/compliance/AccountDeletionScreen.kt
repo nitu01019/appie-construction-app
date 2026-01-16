@@ -65,7 +65,9 @@ data class AccountDeletionUiState(
 @HiltViewModel
 class AccountDeletionViewModel @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val messageDao: com.relo.appie.data.local.dao.MessageDao,
+    private val managerDataCache: com.relo.appie.data.cache.ManagerDataCache
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(AccountDeletionUiState())
@@ -250,19 +252,98 @@ class AccountDeletionViewModel @Inject constructor(
                     firestore, auditId, "workers", workers.size()
                 )
                 
-                // 3. Delete all projects
+                // 3. Delete all projects AND their chat data
                 val projects = firestore.collection("projects")
                     .whereEqualTo("userId", userId)
                     .get().await()
-                projects.documents.forEach { doc ->
-                    doc.reference.delete().await()
+                    
+                var projectChatMessagesDeleted = 0
+                var projectMembersDeleted = 0
+                
+                projects.documents.forEach { projectDoc ->
+                    val projectId = projectDoc.id
+                    
+                    // 3a. Delete project chat messages subcollection
+                    val chatMessages = firestore.collection("projects")
+                        .document(projectId)
+                        .collection("chat_messages")
+                        .get().await()
+                    chatMessages.documents.forEach { msgDoc ->
+                        msgDoc.reference.delete().await()
+                    }
+                    projectChatMessagesDeleted += chatMessages.size()
+                    
+                    // 3b. Delete project members subcollection
+                    val members = firestore.collection("projects")
+                        .document(projectId)
+                        .collection("members")
+                        .get().await()
+                    members.documents.forEach { memberDoc ->
+                        memberDoc.reference.delete().await()
+                    }
+                    projectMembersDeleted += members.size()
+                    
+                    // 3c. Delete project chat_meta document if exists
+                    try {
+                        firestore.collection("projects")
+                            .document(projectId)
+                            .collection("chat_meta")
+                            .document("chat_meta")
+                            .delete().await()
+                    } catch (e: Exception) {
+                        // Ignore if doesn't exist
+                    }
+                    
+                    // 3d. Delete the project document itself
+                    projectDoc.reference.delete().await()
                 }
-                totalDeleted += projects.size()
+                totalDeleted += projects.size() + projectChatMessagesDeleted + projectMembersDeleted
                 com.relo.appie.data.security.AccountDeletionAudit.logDeletionProgress(
                     firestore, auditId, "projects", projects.size()
                 )
+                com.relo.appie.data.security.AccountDeletionAudit.logDeletionProgress(
+                    firestore, auditId, "project_chat_messages", projectChatMessagesDeleted
+                )
+                com.relo.appie.data.security.AccountDeletionAudit.logDeletionProgress(
+                    firestore, auditId, "project_members", projectMembersDeleted
+                )
                 
-                // 4. Delete all attendance records
+                // 4. Delete GLOBAL CHAT messages and meta for this manager
+                // Path: managers/{userId}/global_chat_messages
+                val globalChatMessages = firestore.collection("managers")
+                    .document(userId)
+                    .collection("global_chat_messages")
+                    .get().await()
+                globalChatMessages.documents.forEach { msgDoc ->
+                    msgDoc.reference.delete().await()
+                }
+                totalDeleted += globalChatMessages.size()
+                com.relo.appie.data.security.AccountDeletionAudit.logDeletionProgress(
+                    firestore, auditId, "global_chat_messages", globalChatMessages.size()
+                )
+                
+                // Delete global chat meta document
+                try {
+                    firestore.collection("managers")
+                        .document(userId)
+                        .collection("global_chat_meta")
+                        .get().await()
+                        .documents.forEach { it.reference.delete().await() }
+                } catch (e: Exception) {
+                    // Ignore if doesn't exist
+                }
+                
+                // Delete the manager document itself
+                try {
+                    firestore.collection("managers")
+                        .document(userId)
+                        .delete().await()
+                    totalDeleted += 1
+                } catch (e: Exception) {
+                    // Ignore if doesn't exist
+                }
+                
+                // 5. Delete all attendance records
                 val attendance = firestore.collection("attendance")
                     .whereEqualTo("contractorId", userId)
                     .get().await()
@@ -274,7 +355,7 @@ class AccountDeletionViewModel @Inject constructor(
                     firestore, auditId, "attendance", attendance.size()
                 )
                 
-                // 5. Delete all expenses
+                // 6. Delete all expenses
                 val expenses = firestore.collection("expenses")
                     .whereEqualTo("userId", userId)
                     .get().await()
@@ -286,7 +367,7 @@ class AccountDeletionViewModel @Inject constructor(
                     firestore, auditId, "expenses", expenses.size()
                 )
                 
-                // 6. Delete all income records
+                // 7. Delete all income records
                 val income = firestore.collection("income")
                     .whereEqualTo("userId", userId)
                     .get().await()
@@ -298,7 +379,7 @@ class AccountDeletionViewModel @Inject constructor(
                     firestore, auditId, "income", income.size()
                 )
                 
-                // 7. Delete user profile
+                // 8. Delete user profile documents
                 firestore.collection("users").document(userId).delete().await()
                 firestore.collection("contractors").document(userId).delete().await()
                 totalDeleted += 2
@@ -306,7 +387,18 @@ class AccountDeletionViewModel @Inject constructor(
                     firestore, auditId, "user_profile", 2
                 )
                 
-                // 8. Delete Firebase Auth account
+                // 9. Clear LOCAL cache (Room DB + In-memory cache)
+                // This ensures no stale data remains if user re-registers with same email
+                try {
+                    messageDao.deleteAllMessages()
+                    managerDataCache.clearAll()
+                    android.util.Log.d("AccountDeletion", "✅ Local cache cleared")
+                } catch (e: Exception) {
+                    android.util.Log.w("AccountDeletion", "⚠️ Failed to clear local cache: ${e.message}")
+                    // Continue with deletion - local cache clear is not critical
+                }
+                
+                // 10. Delete Firebase Auth account (MUST BE LAST)
                 auth.currentUser?.delete()?.await()
                 
                 // Log successful completion

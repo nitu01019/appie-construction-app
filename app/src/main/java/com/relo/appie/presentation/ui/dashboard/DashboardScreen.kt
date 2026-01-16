@@ -74,9 +74,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import com.relo.appie.data.local.preferences.NotificationCachePreferences
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 
 /**
  * Dashboard Screen with Navigation Drawer (Hamburger Menu)
+ * 🚀 OPTIMIZED: Supports landscape mode with adaptive grid layout
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("UNUSED_PARAMETER")
@@ -85,16 +93,20 @@ fun DashboardScreen(
     onNavigateToProjects: () -> Unit,
     onNavigateToCompanions: () -> Unit,
     onNavigateToAttendance: () -> Unit,
-    onNavigateToExpenses: () -> Unit,
-    onNavigateToIncome: () -> Unit,
+    onNavigateToExpenses: (String) -> Unit, // Now takes projectId
+    onNavigateToIncome: (String) -> Unit, // Now takes projectId
     onNavigateToReports: () -> Unit,
     onNavigateToChat: () -> Unit = {},
     onNavigateToReminders: () -> Unit = {},
     onNavigateToCompanionMap: () -> Unit = {},
+    onNavigateToWorkerSummary: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
     onNavigateToProfile: () -> Unit,
     onLogout: () -> Unit,
     currentTheme: ThemePreference = ThemePreference.SYSTEM,
     onThemeChange: (ThemePreference) -> Unit = {},
+    notificationCount: Int = 0,
+    notificationCache: NotificationCachePreferences? = null,
     viewModel: DashboardViewModel = hiltViewModel(),
     voiceViewModel: VoiceAccountingViewModel = hiltViewModel()
 ) {
@@ -136,6 +148,17 @@ fun DashboardScreen(
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    
+    // 🚀 LANDSCAPE MODE DETECTION - Adaptive layout
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val screenWidth = configuration.screenWidthDp.dp
+    val isTablet = screenWidth > 600.dp
+    
+    // 📋 PROJECT SELECTION DIALOG - For Expense/Income from Dashboard
+    var showProjectSelectionDialog by remember { mutableStateOf(false) }
+    var projectSelectionType by remember { mutableStateOf("expense") } // "expense" or "income"
+    val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     
     // Permission launcher - created lazily
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -213,6 +236,159 @@ fun DashboardScreen(
         )
     }
     
+    // 📋 PROJECT SELECTION DIALOG UI
+    if (showProjectSelectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showProjectSelectionDialog = false },
+            icon = { 
+                Icon(
+                    if (projectSelectionType == "expense") Icons.Default.Receipt else Icons.Default.TrendingUp,
+                    contentDescription = null,
+                    tint = if (projectSelectionType == "expense") Color(0xFFE53935) else Color(0xFF43A047),
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = { 
+                Text(
+                    if (projectSelectionType == "expense") "Add Expense to Project" else "Add Income to Project",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                when (val state = projectsState) {
+                    is UiState.Loading -> {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        }
+                    }
+                    is UiState.Success<List<com.relo.appie.domain.model.Project>> -> {
+                        val projects = state.data.filter { project -> project.status != com.relo.appie.domain.model.ProjectStatus.COMPLETED }
+                        if (projects.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(48.dp),
+                                    tint = Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    "No active projects",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.Gray
+                                )
+                                Text(
+                                    "Create a project first to add expenses/income",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.Gray.copy(alpha = 0.7f)
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 300.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Select a project:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.Gray
+                                )
+                                for (project in projects) {
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showProjectSelectionDialog = false
+                                                if (projectSelectionType == "expense") {
+                                                    onNavigateToExpenses(project.projectId)
+                                                } else {
+                                                    onNavigateToIncome(project.projectId)
+                                                }
+                                            },
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        ),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            // Project Icon
+                                            Surface(
+                                                modifier = Modifier.size(40.dp),
+                                                shape = CircleShape,
+                                                color = when (project.status) {
+                                                    com.relo.appie.domain.model.ProjectStatus.ONGOING -> Color(0xFF4CAF50)
+                                                    com.relo.appie.domain.model.ProjectStatus.PLANNING -> Color(0xFFFFA726)
+                                                    else -> Color(0xFF9E9E9E)
+                                                }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Default.Business,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            
+                                            // Project Info
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    project.projectName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    project.location.ifEmpty { "No location" },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color.Gray
+                                                )
+                                            }
+                                            
+                                            // Arrow
+                                            Icon(
+                                                Icons.Default.ChevronRight,
+                                                contentDescription = null,
+                                                tint = Color.Gray
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is UiState.Error -> {
+                        Text(
+                            "Failed to load projects",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    else -> {}
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProjectSelectionDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+    
     // Get dashboard data for alternate UI styles
     val preRenderedDashboard by viewModel.preRenderedDashboard.collectAsStateWithLifecycle()
     
@@ -267,12 +443,14 @@ fun DashboardScreen(
                     onNavigateToCompanions = onNavigateToCompanions,
                     onNavigateToAttendance = onNavigateToAttendance,
                     onNavigateToReports = onNavigateToReports,
-                    onNavigateToExpenses = onNavigateToExpenses,
-                    onNavigateToIncome = onNavigateToIncome,
+                    onNavigateToExpenses = { onNavigateToExpenses("") },
+                    onNavigateToIncome = { onNavigateToIncome("") },
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToCompanionMap = onNavigateToCompanionMap,
                     onNavigateToReminders = onNavigateToReminders,
                     onNavigateToProfile = onNavigateToProfile,
+                    onNavigateToNotifications = onNavigateToNotifications,
+                    notificationCount = notificationCount,
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
                 UIStyle.NEON -> NeonDashboardScreen(
@@ -288,12 +466,14 @@ fun DashboardScreen(
                     onNavigateToCompanions = onNavigateToCompanions,
                     onNavigateToAttendance = onNavigateToAttendance,
                     onNavigateToReports = onNavigateToReports,
-                    onNavigateToExpenses = onNavigateToExpenses,
-                    onNavigateToIncome = onNavigateToIncome,
+                    onNavigateToExpenses = { onNavigateToExpenses("") },
+                    onNavigateToIncome = { onNavigateToIncome("") },
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToCompanionMap = onNavigateToCompanionMap,
                     onNavigateToReminders = onNavigateToReminders,
                     onNavigateToProfile = onNavigateToProfile,
+                    onNavigateToNotifications = onNavigateToNotifications,
+                    notificationCount = notificationCount,
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
                 UIStyle.MINIMAL -> MinimalDashboardScreen(
@@ -309,12 +489,14 @@ fun DashboardScreen(
                     onNavigateToCompanions = onNavigateToCompanions,
                     onNavigateToAttendance = onNavigateToAttendance,
                     onNavigateToReports = onNavigateToReports,
-                    onNavigateToExpenses = onNavigateToExpenses,
-                    onNavigateToIncome = onNavigateToIncome,
+                    onNavigateToExpenses = { onNavigateToExpenses("") },
+                    onNavigateToIncome = { onNavigateToIncome("") },
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToCompanionMap = onNavigateToCompanionMap,
                     onNavigateToReminders = onNavigateToReminders,
                     onNavigateToProfile = onNavigateToProfile,
+                    onNavigateToNotifications = onNavigateToNotifications,
+                    notificationCount = notificationCount,
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
                 UIStyle.GRADIENT -> GradientDashboardScreen(
@@ -330,12 +512,14 @@ fun DashboardScreen(
                     onNavigateToCompanions = onNavigateToCompanions,
                     onNavigateToAttendance = onNavigateToAttendance,
                     onNavigateToReports = onNavigateToReports,
-                    onNavigateToExpenses = onNavigateToExpenses,
-                    onNavigateToIncome = onNavigateToIncome,
+                    onNavigateToExpenses = { onNavigateToExpenses("") },
+                    onNavigateToIncome = { onNavigateToIncome("") },
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToCompanionMap = onNavigateToCompanionMap,
                     onNavigateToReminders = onNavigateToReminders,
                     onNavigateToProfile = onNavigateToProfile,
+                    onNavigateToNotifications = onNavigateToNotifications,
+                    notificationCount = notificationCount,
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
                 UIStyle.COMPACT -> CompactDashboardScreen(
@@ -351,12 +535,14 @@ fun DashboardScreen(
                     onNavigateToCompanions = onNavigateToCompanions,
                     onNavigateToAttendance = onNavigateToAttendance,
                     onNavigateToReports = onNavigateToReports,
-                    onNavigateToExpenses = onNavigateToExpenses,
-                    onNavigateToIncome = onNavigateToIncome,
+                    onNavigateToExpenses = { onNavigateToExpenses("") },
+                    onNavigateToIncome = { onNavigateToIncome("") },
                     onNavigateToChat = onNavigateToChat,
                     onNavigateToCompanionMap = onNavigateToCompanionMap,
                     onNavigateToReminders = onNavigateToReminders,
                     onNavigateToProfile = onNavigateToProfile,
+                    onNavigateToNotifications = onNavigateToNotifications,
+                    notificationCount = notificationCount,
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
                 else -> {} // Classic is handled below
@@ -525,14 +711,23 @@ fun DashboardScreen(
                 }
             }
         ) { paddingValues ->
+            // 🚀 LANDSCAPE OPTIMIZED - Adaptive padding and spacing
+            val horizontalPadding = if (isLandscape) 24.dp else 16.dp
+            val itemSpacing = if (isLandscape) 12.dp else 16.dp
+            
             LazyColumn(
                 state = scrollState,
                 modifier = Modifier
                     .fillMaxSize()
                     .background(BackgroundDark)
                     .padding(paddingValues),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(
+                    horizontal = horizontalPadding,
+                    vertical = if (isLandscape) 8.dp else 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                // Smooth scroll with fling behavior
+                flingBehavior = ScrollableDefaults.flingBehavior()
             ) {
                 // Voice prompt when listening
                 if (isListening) {
@@ -570,7 +765,10 @@ fun DashboardScreen(
                 item(key = "realtime_notifications", contentType = "notification") {
                     val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
                     if (contractorId.isNotEmpty()) {
-                        RealtimeNotificationListener(contractorId = contractorId)
+                        RealtimeNotificationListener(
+                            contractorId = contractorId,
+                            notificationCache = notificationCache
+                        )
                     }
                 }
                 
@@ -601,9 +799,11 @@ fun DashboardScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                // 1. Active Projects Primary Card
+                                // 1. Active Projects Primary Card - shows running projects
                                 ActiveProjectsPrimaryCard(
-                                    count = data.totalProjects,
+                                    runningCount = data.runningProjects,
+                                    completedCount = data.completedProjects, // Only COMPLETED status projects
+                                    totalCount = data.totalProjects,
                                     onNavigate = onNavigateToProjects
                                 )
                                 
@@ -631,44 +831,85 @@ fun DashboardScreen(
                 }
                 // Removed old Companions list as requested (replaced by card above)
                 
-                // Quick Actions Section (PhonePe Style - 4 icons in a row)
+                // 🚀 Quick Actions Section - LANDSCAPE OPTIMIZED (6 items in landscape, 4 in portrait)
                 item(key = "quick_actions", contentType = "action_row") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        CircularIconButton(
-                            icon = Icons.Default.Business,
-                            label = "Projects",
-                            onClick = onNavigateToProjects
-                        )
-                        CircularIconButton(
-                            icon = Icons.Default.People,
-                            label = "Companions",
-                            onClick = onNavigateToCompanions
-                        )
-                        CircularIconButton(
-                            icon = Icons.Default.CheckCircle,
-                            label = "Attendance",
-                            onClick = onNavigateToAttendance
-                        )
-                        CircularIconButton(
-                            icon = Icons.Default.BarChart,
-                            label = "Reports",
-                            onClick = onNavigateToReports
-                        )
+                    if (isLandscape) {
+                        // Landscape: Show 6 items in one row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            CircularIconButton(
+                                icon = Icons.Default.Business,
+                                label = "Projects",
+                                onClick = onNavigateToProjects
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.People,
+                                label = "Companions",
+                                onClick = onNavigateToCompanions
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.CheckCircle,
+                                label = "Attendance",
+                                onClick = onNavigateToAttendance
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.BarChart,
+                                label = "Reports",
+                                onClick = onNavigateToReports
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.LocationOn,
+                                label = "Location",
+                                onClick = onNavigateToCompanionMap
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.Chat,
+                                label = "Chat",
+                                onClick = onNavigateToChat
+                            )
+                        }
+                    } else {
+                        // Portrait: Original 4 items
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            CircularIconButton(
+                                icon = Icons.Default.Business,
+                                label = "Projects",
+                                onClick = onNavigateToProjects
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.People,
+                                label = "Companions",
+                                onClick = onNavigateToCompanions
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.CheckCircle,
+                                label = "Attendance",
+                                onClick = onNavigateToAttendance
+                            )
+                            CircularIconButton(
+                                icon = Icons.Default.BarChart,
+                                label = "Reports",
+                                onClick = onNavigateToReports
+                            )
+                        }
                     }
                 }
                 
-                // Management Section Card
+                // 🚀 Management Section Card - LANDSCAPE OPTIMIZED
                 item(key = "management_card", contentType = "management") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = CardDark)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(if (isLandscape) 12.dp else 16.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -685,55 +926,111 @@ fun DashboardScreen(
                                 }
                             }
                             
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else 12.dp))
                             
-                            // First Row - 4 items
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                ManagementItem(
-                                    icon = Icons.Default.Receipt,
-                                    label = "Expenses",
-                                    onClick = onNavigateToExpenses
-                                )
-                                ManagementItem(
-                                    icon = Icons.Default.TrendingUp,
-                                    label = "Income",
-                                    onClick = onNavigateToIncome
-                                )
-                                ManagementItem(
-                                    icon = Icons.Default.Assessment,
-                                    label = "Reports",
-                                    onClick = onNavigateToReports
-                                )
-                                ManagementItem(
-                                    icon = Icons.Default.Chat,
-                                    label = "Chat",
-                                    onClick = onNavigateToChat
-                                )
-                            }
-                            
-                            Spacer(modifier = Modifier.height(12.dp))
-                            
-                            // Second Row - Location + Reminders
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                ManagementItem(
-                                    icon = Icons.Default.LocationOn,
-                                    label = "Location",
-                                    onClick = onNavigateToCompanionMap
-                                )
-                                ManagementItem(
-                                    icon = Icons.Default.Alarm,
-                                    label = "Reminders",
-                                    onClick = onNavigateToReminders
-                                )
-                                // Empty spacers to balance the row
-                                Spacer(modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.weight(1f))
+                            if (isLandscape) {
+                                // Landscape: All 6 items in ONE row
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    ManagementItem(
+                                        icon = Icons.Default.Receipt,
+                                        label = "Expenses",
+                                        onClick = {
+                                            projectSelectionType = "expense"
+                                            viewModel.loadProjects()
+                                            showProjectSelectionDialog = true
+                                        }
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.TrendingUp,
+                                        label = "Income",
+                                        onClick = {
+                                            projectSelectionType = "income"
+                                            viewModel.loadProjects()
+                                            showProjectSelectionDialog = true
+                                        }
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Assessment,
+                                        label = "Reports",
+                                        onClick = onNavigateToReports
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Chat,
+                                        label = "Chat",
+                                        onClick = onNavigateToChat
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.LocationOn,
+                                        label = "Location",
+                                        onClick = onNavigateToCompanionMap
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Alarm,
+                                        label = "Reminders",
+                                        onClick = onNavigateToReminders
+                                    )
+                                }
+                            } else {
+                                // Portrait: Original 2 rows
+                                // First Row - 4 items
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    ManagementItem(
+                                        icon = Icons.Default.Receipt,
+                                        label = "Expenses",
+                                        onClick = {
+                                            projectSelectionType = "expense"
+                                            viewModel.loadProjects()
+                                            showProjectSelectionDialog = true
+                                        }
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.TrendingUp,
+                                        label = "Income",
+                                        onClick = {
+                                            projectSelectionType = "income"
+                                            viewModel.loadProjects()
+                                            showProjectSelectionDialog = true
+                                        }
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Assessment,
+                                        label = "Reports",
+                                        onClick = onNavigateToReports
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Chat,
+                                        label = "Chat",
+                                        onClick = onNavigateToChat
+                                    )
+                                }
+                                
+                                Spacer(modifier = Modifier.height(12.dp))
+                                
+                                // Second Row - Location + Reminders
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    ManagementItem(
+                                        icon = Icons.Default.LocationOn,
+                                        label = "Location",
+                                        onClick = onNavigateToCompanionMap
+                                    )
+                                    ManagementItem(
+                                        icon = Icons.Default.Alarm,
+                                        label = "Reminders",
+                                        onClick = onNavigateToReminders
+                                    )
+                                    // Empty spacers to balance the row
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -1166,7 +1463,9 @@ private fun formatAmount(amount: Double): String {
 
 @Composable
 fun ActiveProjectsPrimaryCard(
-    count: Int,
+    runningCount: Int,
+    completedCount: Int,
+    totalCount: Int,
     onNavigate: () -> Unit
 ) {
     Card(
@@ -1194,34 +1493,69 @@ fun ActiveProjectsPrimaryCard(
             // Left Side: Content
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.5f)
+                    .fillMaxWidth(0.55f)
                     .fillMaxHeight()
-                    .padding(24.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.Center
             ) {
+                // Running projects count - prominent
                 Text(
-                    text = count.toString(),
+                    text = runningCount.toString(),
                     style = MaterialTheme.typography.displayMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Active Projects",
+                    text = "Running Projects",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White.copy(alpha = 0.8f)
                 )
+                
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    color = Success.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(12.dp)
+                
+                // Completed and Total in a row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Running Smoothly",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = Success,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    // Completed badge
+                    Surface(
+                        color = Success.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Success,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "$completedCount done",
+                                color = Success,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    
+                    // Total badge
+                    Surface(
+                        color = Color.White.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "$totalCount total",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }

@@ -398,14 +398,12 @@ class MediaManager @Inject constructor(
             // Get file info
             val cursor = context.contentResolver.query(uri, null, null, null, null)
             var fileName = "document"
-            var fileSize: Long = 0
 
             cursor?.use {
                 if (it.moveToFirst()) {
                     val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = it.getColumnIndex(android.provider.OpenableColumns.SIZE)
                     if (nameIndex >= 0) fileName = it.getString(nameIndex) ?: fileName
-                    if (sizeIndex >= 0) fileSize = it.getLong(sizeIndex)
+                    // Note: fileSize can be retrieved from sizeIndex if needed in future
                 }
             }
 

@@ -35,15 +35,13 @@ fun AddProjectScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     
-    // Handle save success - show success message then navigate
+    // Handle save success - navigate instantly, toast shown on destination
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
-            snackbarHostState.showSnackbar(
-                message = "Project created successfully ✅",
-                duration = SnackbarDuration.Short
-            )
-            kotlinx.coroutines.delay(500)
+            // Navigate immediately for instant feedback
             onNavigateBack()
+            // Reset state after navigation
+            viewModel.resetSaveState()
         }
     }
     

@@ -59,22 +59,31 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            // Enable 16 KB page size alignment
+            isShrinkResources = false
+            isDebuggable = true
+            // ═══════════════════════════════════════════════════════════════════════════
+            // OPTIMIZED FOR FASTEST DEBUG INSTALLATION
+            // ═══════════════════════════════════════════════════════════════════════════
+            isCrunchPngs = false  // Skip PNG compression (faster build)
             packaging {
                 jniLibs {
-                    useLegacyPackaging = false
+                    useLegacyPackaging = true  // Uncompressed native libs = FASTER install
                 }
+            }
+            // Use faster dexing for debug builds
+            (this as com.android.build.gradle.internal.dsl.BuildType).apply {
+                matchingFallbacks += listOf("debug", "release")
             }
         }
     }
     
-    // Split APKs by ABI for smaller install size
+    // Split APKs by ABI - DISABLED for debug (faster), ENABLED for release
     splits {
         abi {
-            isEnable = true
+            isEnable = false  // Disable for faster debug APK - single universal APK
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true  // Create universal APK that works on ALL phones
+            isUniversalApk = true
         }
     }
     
@@ -99,17 +108,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        freeCompilerArgs += listOf("-Xjvm-default=all")
-    }
-    
-    // Workaround for jlink issue
-    packagingOptions {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-        jniLibs {
-            useLegacyPackaging = false
-        }
+        // Enable strict warnings for cleaner code
+        freeCompilerArgs += listOf(
+            "-Xjvm-default=all",
+            "-opt-in=kotlin.RequiresOptIn"
+        )
     }
 
     buildFeatures {
@@ -121,13 +124,31 @@ android {
         kotlinCompilerExtensionVersion = "1.5.4"
     }
 
+    // Packaging configuration (consolidated - no duplicates)
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/DEPENDENCIES"
+            excludes += "/META-INF/LICENSE"
+            excludes += "/META-INF/LICENSE.txt"
+            excludes += "/META-INF/NOTICE"
+            excludes += "/META-INF/NOTICE.txt"
         }
         jniLibs {
             useLegacyPackaging = false
-            pickFirsts += listOf("lib/arm64-v8a/libimage_processing_util_jni.so")
+            pickFirsts += listOf(
+                "lib/arm64-v8a/libimage_processing_util_jni.so",
+                "lib/armeabi-v7a/libimage_processing_util_jni.so",
+                "lib/x86_64/libimage_processing_util_jni.so"
+            )
+        }
+    }
+    
+    // Test options - return default values for Android framework classes
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            isIncludeAndroidResources = true
         }
     }
 }
@@ -201,6 +222,7 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging-ktx")
     implementation("com.google.firebase:firebase-crashlytics-ktx")
     implementation("com.google.firebase:firebase-config-ktx")
+    implementation("com.google.firebase:firebase-functions-ktx")
 
     // On-device NLP - No external AI API needed!
     // Voice commands are parsed locally using MultiLanguageNLPParser

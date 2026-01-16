@@ -1,13 +1,16 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 package com.relo.appie.presentation.ui.companion
 
 import android.Manifest
 import android.net.Uri
+import androidx.compose.animation.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -44,8 +48,16 @@ import coil.request.ImageRequest
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.relo.appie.domain.model.AttendanceState
+import com.relo.appie.domain.model.DailyWorkerCount
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.ui.attendance.DailyWorkerCountDialog
+import com.relo.appie.presentation.ui.attendance.ProjectSelectionBottomSheet
+import com.relo.appie.presentation.ui.attendance.ProjectSelectionAction
+import com.relo.appie.presentation.ui.attendance.SelectableProject
+import com.relo.appie.presentation.ui.companion.WorkerCountSubmitState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -79,6 +91,7 @@ private val WarmGradient = Brush.linearGradient(listOf(Color(0xFFEA8600), Color(
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Suppress("UNUSED_PARAMETER", "UNUSED_VARIABLE")
+@android.annotation.SuppressLint("MissingPermission")
 @Composable
 fun CompanionHomeScreen(
     onLogout: () -> Unit,
@@ -93,6 +106,20 @@ fun CompanionHomeScreen(
     val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
     val uiState by viewModel.attendanceUiState.collectAsStateWithLifecycle()
     val localSession by viewModel.localAttendanceSession.collectAsStateWithLifecycle()
+    val totalChatUnreadCount by viewModel.totalChatUnreadCount.collectAsStateWithLifecycle()
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // CHECKOUT FLOW STATE - Project Selection & Daily Worker Count
+    // ═══════════════════════════════════════════════════════════════════════
+    val showProjectSelection by viewModel.showProjectSelection.collectAsStateWithLifecycle()
+    val showWorkerCountDialog by viewModel.showWorkerCountDialog.collectAsStateWithLifecycle()
+    val workerCountSubmitState by viewModel.workerCountSubmitState.collectAsStateWithLifecycle()
+    val selectedProjectId by viewModel.selectedProjectId.collectAsStateWithLifecycle()
+    val selectedProjectName by viewModel.selectedProjectName.collectAsStateWithLifecycle()
+    val assignedProjects by viewModel.preRenderedProjects.collectAsStateWithLifecycle()
+    
+    // Track if we need to capture photo after worker count submission
+    var pendingCheckoutAfterWorkerCount by remember { mutableStateOf(false) }
     
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -145,9 +172,16 @@ fun CompanionHomeScreen(
     // Only isProcessing is local state (for loading indicator during network calls)
     var isProcessing by remember { mutableStateOf(false) }
     
-    // Reset processing when sealed state changes
+    // Reset processing when sealed state changes - but with debounce to prevent flicker
     LaunchedEffect(uiState) {
+        // Small delay to prevent rapid state changes from causing flicker
+        delay(100)
         isProcessing = false
+    }
+    
+    // 🛡️ ANTI-FLICKER: Use derivedStateOf for stable UI rendering
+    val stableUiState by remember {
+        derivedStateOf { uiState }
     }
     
     // Get checkInTime from sealed state (for timer and display)
@@ -174,69 +208,256 @@ fun CompanionHomeScreen(
     var pendingAction by remember { mutableStateOf<String?>(null) }
     var showCamera by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
+    var showEnableGpsDialog by remember { mutableStateOf(false) }
     var capturedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var capturedLatitude by remember { mutableStateOf(0.0) }
     var capturedLongitude by remember { mutableStateOf(0.0) }
     var capturedAddress by remember { mutableStateOf("") }
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // 📍 PRE-FETCH GPS LOCATION - Start fetching as soon as screen loads
+    // This ensures location is ready BEFORE user takes photo (Google Maps style)
+    // ═══════════════════════════════════════════════════════════════════════
+    var currentLatitude by remember { mutableStateOf(0.0) }
+    var currentLongitude by remember { mutableStateOf(0.0) }
+    var currentAddress by remember { mutableStateOf("") }
+    var locationAccuracy by remember { mutableStateOf(Float.MAX_VALUE) }
+    var isLocationReady by remember { mutableStateOf(false) }
+    var locationStatusText by remember { mutableStateOf("Getting location...") }
     
     // FusedLocationProvider for real GPS
     val fusedLocationClient = remember {
         com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
     }
     
+    // LocationManager to check GPS status
+    val locationManager = remember {
+        context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+    }
+    
+    // Settings client to request GPS enable
+    val settingsClient = remember {
+        com.google.android.gms.location.LocationServices.getSettingsClient(context)
+    }
+    
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
     val locationPermission = rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
     
+    // 📍 START CONTINUOUS LOCATION UPDATES WHEN SCREEN LOADS
+    LaunchedEffect(locationPermission.status.isGranted) {
+        if (locationPermission.status.isGranted) {
+            android.util.Log.d("CompanionHome", "📍 Starting continuous location updates...")
+            
+            // Create location request for continuous updates (Google Maps style)
+            val locationRequest = com.google.android.gms.location.LocationRequest.Builder(
+                com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY,
+                3000L // Update every 3 seconds
+            ).setMinUpdateIntervalMillis(1000L) // Fastest update: 1 second
+             .setWaitForAccurateLocation(false) // Don't wait, give us what you have
+             .build()
+            
+            val locationCallback = object : com.google.android.gms.location.LocationCallback() {
+                override fun onLocationResult(result: com.google.android.gms.location.LocationResult) {
+                    result.lastLocation?.let { location ->
+                        val accuracy = location.accuracy
+                        android.util.Log.d("CompanionHome", "📍 Location update: ${location.latitude}, ${location.longitude} (accuracy: ${accuracy}m)")
+                        
+                        // Update if this is better accuracy or first location
+                        if (accuracy < locationAccuracy || !isLocationReady) {
+                            currentLatitude = location.latitude
+                            currentLongitude = location.longitude
+                            locationAccuracy = accuracy
+                            isLocationReady = true
+                            
+                            // Update status text
+                            locationStatusText = when {
+                                accuracy <= 10f -> "GPS: Excellent"
+                                accuracy <= 30f -> "GPS: Good"
+                                accuracy <= 100f -> "GPS: Fair"
+                                else -> "GPS: Acquiring..."
+                            }
+                            
+                            // Get address in background (don't block)
+                            scope.launch {
+                                try {
+                                    val address = getAddressFromLocation(context, currentLatitude, currentLongitude)
+                                    if (address.isNotEmpty()) {
+                                        currentAddress = address
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.w("CompanionHome", "Geocoding error: ${e.message}")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Start location updates
+            try {
+                fusedLocationClient.requestLocationUpdates(
+                    locationRequest,
+                    locationCallback,
+                    android.os.Looper.getMainLooper()
+                )
+                android.util.Log.d("CompanionHome", "✅ Location updates started")
+            } catch (e: SecurityException) {
+                android.util.Log.e("CompanionHome", "❌ Location permission error: ${e.message}")
+            }
+        }
+    }
+    
+    // GPS Enable request launcher
+    val gpsEnableLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result: androidx.activity.result.ActivityResult ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            // GPS was turned on, proceed with camera
+            android.util.Log.d("CompanionHome", "✅ GPS enabled by user, opening camera...")
+            showCamera = true
+        } else {
+            // User declined to turn on GPS
+            android.util.Log.w("CompanionHome", "❌ User declined to enable GPS")
+            android.widget.Toast.makeText(
+                context,
+                "GPS is required for accurate location. Please enable GPS.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            isProcessing = false
+            pendingAction = null
+        }
+    }
+    
+    /**
+     * Check if GPS is enabled and prompt to turn it on if not
+     */
+    val checkAndEnableGps: (() -> Unit) -> Unit = { onGpsReady ->
+        val isGpsEnabled = locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+        
+        if (isGpsEnabled) {
+            android.util.Log.d("CompanionHome", "✅ GPS is already enabled")
+            onGpsReady()
+        } else {
+            android.util.Log.d("CompanionHome", "⚠️ GPS is OFF, requesting to turn on...")
+            
+            // Create location request for HIGH ACCURACY
+            val locationRequest = com.google.android.gms.location.LocationRequest.Builder(
+                com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY,
+                10000L
+            ).build()
+            
+            val builder = com.google.android.gms.location.LocationSettingsRequest.Builder()
+                .addLocationRequest(locationRequest)
+                .setAlwaysShow(true) // This shows the dialog even if GPS is already on but not high accuracy
+            
+            settingsClient.checkLocationSettings(builder.build())
+                .addOnSuccessListener {
+                    // GPS is on (or just got turned on)
+                    android.util.Log.d("CompanionHome", "✅ Location settings OK")
+                    onGpsReady()
+                }
+                .addOnFailureListener { exception ->
+                    if (exception is com.google.android.gms.common.api.ResolvableApiException) {
+                        try {
+                            // Show dialog to turn on GPS
+                            android.util.Log.d("CompanionHome", "📍 Showing GPS enable dialog...")
+                            val intentSenderRequest = androidx.activity.result.IntentSenderRequest.Builder(
+                                exception.resolution.intentSender
+                            ).build()
+                            gpsEnableLauncher.launch(intentSenderRequest)
+                        } catch (sendEx: android.content.IntentSender.SendIntentException) {
+                            android.util.Log.e("CompanionHome", "❌ Error showing GPS dialog: ${sendEx.message}")
+                            showEnableGpsDialog = true
+                        }
+                    } else {
+                        android.util.Log.e("CompanionHome", "❌ GPS settings error: ${exception.message}")
+                        showEnableGpsDialog = true
+                    }
+                }
+        }
+    }
+    
     // Handle photo captured from AutoCaptureCameraScreen
+    // 📍 INSTANT: Uses pre-fetched location - no waiting!
     fun onPhotoCaptured(uri: Uri) {
         android.util.Log.d("CompanionHome", "📷 Photo captured: $uri")
         capturedPhotoUri = uri
         showCamera = false
-        capturedAddress = "Fetching location..."
         
-        // Fetch location after photo is captured
-        try {
-            // Use getCurrentLocation for PRECISE location instead of lastLocation
-            // High accuracy, with a cancellation token
-            val cancellationTokenSource = com.google.android.gms.tasks.CancellationTokenSource()
+        // Use pre-fetched location (already being tracked in background)
+        if (isLocationReady && currentLatitude != 0.0 && currentLongitude != 0.0) {
+            // Location already available - INSTANT!
+            capturedLatitude = currentLatitude
+            capturedLongitude = currentLongitude
+            capturedAddress = if (currentAddress.isNotEmpty()) {
+                currentAddress
+            } else {
+                "${String.format("%.6f", capturedLatitude)}, ${String.format("%.6f", capturedLongitude)}"
+            }
             
-            fusedLocationClient.getCurrentLocation(
-                com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY,
-                cancellationTokenSource.token
-            ).addOnSuccessListener { location ->
-                    android.util.Log.d("CompanionHome", "📍 Precise Location result: $location")
+            android.util.Log.d("CompanionHome", "✅ Using pre-fetched location: $capturedLatitude, $capturedLongitude (accuracy: ${locationAccuracy}m)")
+            android.util.Log.d("CompanionHome", "📍 Address: $capturedAddress")
+            
+            // Show confirmation dialog INSTANTLY
+            showConfirmDialog = true
+            android.util.Log.d("CompanionHome", "🔔 Showing confirmation dialog (instant)")
+        } else {
+            // Location not ready yet - quick fetch with short timeout
+            android.util.Log.w("CompanionHome", "⚠️ Pre-fetched location not ready, doing quick fetch...")
+            
+            scope.launch {
+                try {
+                    val cancellationTokenSource = com.google.android.gms.tasks.CancellationTokenSource()
                     
-                    if (location != null) {
-                        capturedLatitude = location.latitude
-                        capturedLongitude = location.longitude
-                        android.util.Log.d("CompanionHome", "✅ GPS: $capturedLatitude, $capturedLongitude")
-                        
-                        // Get address in background
-                        scope.launch {
-                            capturedAddress = getAddressFromLocation(context, capturedLatitude, capturedLongitude)
-                            android.util.Log.d("CompanionHome", "📍 Address: $capturedAddress")
+                    // Quick fetch with 5 second timeout
+                    val gpsLocation = kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { continuation ->
+                            fusedLocationClient.getCurrentLocation(
+                                com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY,
+                                cancellationTokenSource.token
+                            ).addOnSuccessListener { loc -> 
+                                continuation.resume(loc, null) 
+                            }.addOnFailureListener { e ->
+                                android.util.Log.w("CompanionHome", "⚠️ Quick GPS fetch failed: ${e.message}")
+                                continuation.resume(null, null) 
+                            }
                         }
-                    } else {
-                        android.util.Log.w("CompanionHome", "⚠️ Location is null")
-                        capturedLatitude = 0.0
-                        capturedLongitude = 0.0
-                        capturedAddress = "Location unavailable"
                     }
                     
-                    // Show confirmation dialog
-                    android.util.Log.d("CompanionHome", "🔔 Showing confirmation dialog")
-                    showConfirmDialog = true
+                    if (gpsLocation != null) {
+                        capturedLatitude = gpsLocation.latitude
+                        capturedLongitude = gpsLocation.longitude
+                        
+                        // Quick geocoding
+                        try {
+                            val address = getAddressFromLocation(context, capturedLatitude, capturedLongitude)
+                            capturedAddress = if (address.isNotEmpty()) address else "${String.format("%.6f", capturedLatitude)}, ${String.format("%.6f", capturedLongitude)}"
+                        } catch (e: Exception) {
+                            capturedAddress = "${String.format("%.6f", capturedLatitude)}, ${String.format("%.6f", capturedLongitude)}"
+                        }
+                        
+                        android.util.Log.d("CompanionHome", "✅ Quick fetch location: $capturedLatitude, $capturedLongitude")
+                        showConfirmDialog = true
+                    } else {
+                        // Failed - show error
+                        android.widget.Toast.makeText(
+                            context,
+                            "Could not get GPS location. Please ensure GPS is ON and try again.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        
+                        isProcessing = false
+                        pendingAction = null
+                        capturedPhotoUri = null
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("CompanionHome", "❌ Quick fetch error: ${e.message}")
+                    android.widget.Toast.makeText(context, "Location error. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
+                    isProcessing = false
+                    pendingAction = null
+                    capturedPhotoUri = null
                 }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("CompanionHome", "❌ Location failed: ${e.message}")
-                    capturedLatitude = 0.0
-                    capturedLongitude = 0.0
-                    capturedAddress = "Location error"
-                    showConfirmDialog = true
-                }
-        } catch (e: Exception) {
-            android.util.Log.e("CompanionHome", "❌ Error: ${e.message}")
-            showConfirmDialog = true
+            }
         }
     }
     
@@ -249,26 +470,45 @@ fun CompanionHomeScreen(
         val locationGranted = locationPermission.status.isGranted
         android.util.Log.d("CompanionHome", "📍 Permissions: camera=$cameraGranted, location=$locationGranted")
         
-        if (cameraGranted && locationGranted) {
-            android.util.Log.d("CompanionHome", "📸 Opening AutoCaptureCameraScreen...")
-            showCamera = true
-        } else if (!cameraGranted) {
+        // Step 1: Check camera permission
+        if (!cameraGranted) {
             android.util.Log.d("CompanionHome", "🔐 Requesting camera permission...")
             cameraPermission.launchPermissionRequest()
-        } else if (!locationGranted) {
-            android.util.Log.d("CompanionHome", "🔐 Requesting location permission...")
+            return
+        }
+        
+        // Step 2: Check location permission
+        if (!locationGranted) {
+            android.util.Log.d("CompanionHome", "📍 Requesting location permission...")
             locationPermission.launchPermissionRequest()
+            return
+        }
+        
+        // Step 3: Check if GPS is enabled and prompt to turn it on
+        android.util.Log.d("CompanionHome", "📍 Checking GPS status...")
+        checkAndEnableGps {
+            // GPS is ready, open camera
+            android.util.Log.d("CompanionHome", "📸 GPS ready, opening AutoCaptureCameraScreen...")
+            showCamera = true
         }
     }
     
-    // Handle permission results - retry action after permission granted
+    // Handle permission results - retry action after permissions granted
     LaunchedEffect(cameraPermission.status.isGranted, locationPermission.status.isGranted) {
-        if (pendingAction != null && cameraPermission.status.isGranted && locationPermission.status.isGranted && !showCamera && !showConfirmDialog) {
-            android.util.Log.d("CompanionHome", "✅ Permissions granted, opening camera for $pendingAction")
-            showCamera = true
-        } else if (pendingAction != null && cameraPermission.status.isGranted && !locationPermission.status.isGranted) {
-            android.util.Log.d("CompanionHome", "🔐 Camera granted, now requesting location...")
-            locationPermission.launchPermissionRequest()
+        if (pendingAction != null && !showCamera && !showConfirmDialog) {
+            val cameraGranted = cameraPermission.status.isGranted
+            val locationGranted = locationPermission.status.isGranted
+            
+            if (cameraGranted && locationGranted) {
+                android.util.Log.d("CompanionHome", "✅ Both permissions granted, checking GPS...")
+                // Check GPS and open camera
+                checkAndEnableGps {
+                    showCamera = true
+                }
+            } else if (cameraGranted && !locationGranted) {
+                android.util.Log.d("CompanionHome", "📍 Camera granted, requesting location permission...")
+                locationPermission.launchPermissionRequest()
+            }
         }
     }
     
@@ -299,6 +539,7 @@ fun CompanionHomeScreen(
                 workerPhoto = workerPhoto,
                 dailyWage = profileData?.dailyWage ?: 0.0,
                 totalEarnings = profileData?.totalEarnings ?: 0.0,
+                chatUnreadCount = totalChatUnreadCount,
                 onProfileClick = {
                     scope.launch { drawerState.close() }
                     onNavigateToProfile()
@@ -361,16 +602,16 @@ fun CompanionHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
             
-            // Status Card - pure function of sealed state
+            // Status Card - pure function of sealed state (using stable state to prevent flicker)
             StatusCard(
-                uiState = uiState,
+                uiState = stableUiState,
                 checkInTime = checkInTime,
                 elapsedSeconds = elapsedSeconds
             )
             
-            // Action Buttons - pure function of sealed state
+            // Action Buttons - pure function of sealed state (using stable state to prevent flicker)
             ActionButtonsRow(
-                uiState = uiState,
+                uiState = stableUiState,
                 isProcessing = isProcessing,
                 onCheckIn = {
                     android.util.Log.d("CompanionHome", "🟢 CHECK-IN CLICKED! uiState=$uiState")
@@ -379,8 +620,9 @@ fun CompanionHomeScreen(
                 },
                 onCheckOut = {
                     android.util.Log.d("CompanionHome", "🔴 CHECK-OUT CLICKED! uiState=$uiState")
-                    isProcessing = true
-                    startGatedAction("CHECKOUT")
+                    // 🎯 NEW FLOW: Show project selection / worker count BEFORE camera
+                    // This ensures manager gets daily worker count before checkout completes
+                    viewModel.initiateCheckout()
                 }
             )
             
@@ -421,7 +663,195 @@ fun CompanionHomeScreen(
     }
     
     // Debug: Log dialog state
-    android.util.Log.d("CompanionHome", "🔎 Dialog check: showConfirmDialog=$showConfirmDialog, capturedPhotoUri=$capturedPhotoUri")
+    android.util.Log.d("CompanionHome", "🔎 Dialog check: showConfirmDialog=$showConfirmDialog, capturedPhotoUri=$capturedPhotoUri, locationReady=$isLocationReady, pendingAction=$pendingAction")
+    
+    // 🎯 FIX: Ensure confirmation dialog shows when photo is captured
+    // This handles cases where the dialog might not show due to race conditions
+    LaunchedEffect(capturedPhotoUri, isLocationReady) {
+        if (capturedPhotoUri != null && isLocationReady && pendingAction != null && !showCamera && !showConfirmDialog) {
+            android.util.Log.d("CompanionHome", "🔄 Auto-showing confirmation dialog - photo and location ready")
+            // Small delay to ensure state is stable
+            delay(100)
+            if (capturedPhotoUri != null && !showConfirmDialog) {
+                showConfirmDialog = true
+            }
+        }
+    }
+    
+    // Manual GPS Enable Dialog (fallback when automatic prompt fails)
+    if (showEnableGpsDialog) {
+        AlertDialog(
+            onDismissRequest = { 
+                showEnableGpsDialog = false
+                isProcessing = false
+                pendingAction = null
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = null,
+                    tint = Color(0xFF4CAF50),
+                    modifier = Modifier.size(48.dp)
+                )
+            },
+            title = {
+                Text(
+                    "GPS Required",
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Exact GPS location is required for accurate attendance tracking.",
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        "Please turn ON your GPS/Location and try again.",
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF4CAF50)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showEnableGpsDialog = false
+                        // Open device location settings
+                        try {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Please enable GPS in Settings",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        isProcessing = false
+                        pendingAction = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showEnableGpsDialog = false
+                        isProcessing = false
+                        pendingAction = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // 📋 PROJECT SELECTION BOTTOM SHEET - For checkout with multiple projects
+    // With smooth enter/exit animations
+    // ═══════════════════════════════════════════════════════════════════════
+    AnimatedVisibility(
+        visible = showProjectSelection,
+        enter = fadeIn(animationSpec = tween(300)) + slideInVertically(
+            initialOffsetY = { it / 2 },
+            animationSpec = tween(300, easing = FastOutSlowInEasing)
+        ),
+        exit = fadeOut(animationSpec = tween(200)) + slideOutVertically(
+            targetOffsetY = { it / 2 },
+            animationSpec = tween(200)
+        )
+    ) {
+        val selectableProjects = assignedProjects.map { project ->
+            SelectableProject(
+                projectId = project.projectId,
+                projectName = project.projectName,
+                address = project.location,
+                isCurrentProject = project.projectId == selectedProjectId
+            )
+        }
+        
+        ProjectSelectionBottomSheet(
+            projects = selectableProjects,
+            actionType = ProjectSelectionAction.CHECK_OUT,
+            currentProjectId = selectedProjectId,
+            onProjectSelected = { project ->
+                android.util.Log.d("CompanionHome", "📋 Project selected: ${project.projectName}")
+                viewModel.onProjectSelectedForCheckout(project.projectId, project.projectName)
+            },
+            onDismiss = {
+                viewModel.dismissProjectSelection()
+            }
+        )
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // 📊 DAILY WORKER COUNT DIALOG - Before checkout photo capture
+    // Using if statement for cleaner state management (dialog handles its own animations)
+    // ═══════════════════════════════════════════════════════════════════════
+    if (showWorkerCountDialog) {
+        val companion = (profileState as? UiState.Success)?.data
+        
+        DailyWorkerCountDialog(
+            projectId = selectedProjectId ?: "",
+            projectName = selectedProjectName ?: "General",
+            companionId = companion?.companionId ?: "",
+            companionName = companion?.name ?: "Companion",
+            managerId = companion?.contractorId ?: "",
+            onSubmit = { workerCount ->
+                android.util.Log.d("CompanionHome", "📊 Worker count submitted: ${workerCount.totalWorkers} workers")
+                // Mark that we need to capture photo after submission BEFORE calling submit
+                pendingCheckoutAfterWorkerCount = true
+                viewModel.submitWorkerCount(workerCount)
+            },
+            onDismiss = {
+                android.util.Log.d("CompanionHome", "❌ Worker count dialog dismissed")
+                viewModel.dismissWorkerCountDialog()
+                isProcessing = false
+            },
+            isLoading = workerCountSubmitState is WorkerCountSubmitState.Submitting
+        )
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // 🎯 HANDLE WORKER COUNT SUBMISSION SUCCESS - Trigger photo capture
+    // This LaunchedEffect monitors the submission state and triggers camera flow
+    // ═══════════════════════════════════════════════════════════════════════
+    LaunchedEffect(workerCountSubmitState, pendingCheckoutAfterWorkerCount) {
+        android.util.Log.d("CompanionHome", "🔄 workerCountSubmitState changed: $workerCountSubmitState, pending=$pendingCheckoutAfterWorkerCount")
+        
+        if (workerCountSubmitState is WorkerCountSubmitState.Success && pendingCheckoutAfterWorkerCount) {
+            android.util.Log.d("CompanionHome", "✅ Worker count saved successfully!")
+            android.util.Log.d("CompanionHome", "📸 Starting camera flow for checkout photo...")
+            
+            // Small delay to ensure dialog is fully dismissed
+            delay(100)
+            
+            pendingCheckoutAfterWorkerCount = false
+            isProcessing = true
+            
+            // Now start the camera flow for checkout photo
+            startGatedAction("CHECKOUT")
+        } else if (workerCountSubmitState is WorkerCountSubmitState.Error) {
+            android.util.Log.e("CompanionHome", "❌ Worker count submission failed: ${(workerCountSubmitState as WorkerCountSubmitState.Error).message}")
+            pendingCheckoutAfterWorkerCount = false
+            isProcessing = false
+            // Show error toast
+            android.widget.Toast.makeText(
+                context,
+                "Failed to save worker count. Please try again.",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
     
     // Confirmation Dialog
     if (showConfirmDialog && capturedPhotoUri != null) {
@@ -448,6 +878,8 @@ fun CompanionHomeScreen(
                     viewModel.checkIn()
                 } else {
                     viewModel.checkOut()
+                    // Reset checkout flow state after checkout completes
+                    viewModel.resetCheckoutFlowState()
                 }
                 pendingAction = null
                 // Reset captured data
@@ -595,30 +1027,41 @@ private fun StatusCard(
                     )
                 }
                 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 
-                // Timer
+                // Timer - Responsive size for small phones
                 val timerText = if (isCheckedIn || isCheckedOut) {
                     formatTimer(elapsedSeconds)
                 } else {
                     "--:--:--" // Cleaner than 00:00:00
                 }
                 
-                Text(
-                    text = timerText,
-                    fontSize = 56.sp, // Larger, thin
-                    fontWeight = FontWeight.Light,
-                    color = Color.White,
-                    letterSpacing = 2.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                )
+                // Use BoxWithConstraints for responsive font size
+                BoxWithConstraints {
+                    val timerFontSize = when {
+                        maxWidth < 300.dp -> 32.sp  // Very small phones
+                        maxWidth < 360.dp -> 40.sp  // Small phones
+                        maxWidth < 400.dp -> 48.sp  // Medium phones
+                        else -> 52.sp               // Large phones/tablets
+                    }
+                    
+                    Text(
+                        text = timerText,
+                        fontSize = timerFontSize,
+                        fontWeight = FontWeight.Light,
+                        color = Color.White,
+                        letterSpacing = 1.5.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
                 
                 // Check-in time display
                 if ((isCheckedIn || isCheckedOut) && checkInTime > 0) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Started • ${SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(checkInTime))}",
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.8f)
                     )
                 }
@@ -643,7 +1086,7 @@ private fun ActionButtonsRow(
             modifier = Modifier.weight(1f),
             title = when (uiState) {
                 is AttendanceUiState.CheckedOut -> "Done for Today"
-                is AttendanceUiState.CheckedIn -> "Checked In ✓"
+                is AttendanceUiState.CheckedIn -> "Checked In"
                 is AttendanceUiState.CanCheckIn, AttendanceUiState.Loading -> "Check In"
             },
             icon = Icons.Default.Login,
@@ -653,6 +1096,7 @@ private fun ActionButtonsRow(
             },
             isEnabled = uiState is AttendanceUiState.CanCheckIn && !isProcessing,
             isActive = uiState is AttendanceUiState.CheckedIn,
+            showCheckmark = uiState is AttendanceUiState.CheckedIn || uiState is AttendanceUiState.CheckedOut,
             onClick = onCheckIn
         )
         
@@ -660,7 +1104,7 @@ private fun ActionButtonsRow(
         ActionButton(
             modifier = Modifier.weight(1f),
             title = when (uiState) {
-                is AttendanceUiState.CheckedOut -> "Checked Out ✓"
+                is AttendanceUiState.CheckedOut -> "Checked Out"
                 else -> "Check Out"
             },
             icon = Icons.Default.Logout,
@@ -670,6 +1114,7 @@ private fun ActionButtonsRow(
             },
             isEnabled = uiState is AttendanceUiState.CheckedIn && !isProcessing,
             isActive = uiState is AttendanceUiState.CheckedOut,
+            showCheckmark = uiState is AttendanceUiState.CheckedOut,
             onClick = onCheckOut
         )
     }
@@ -683,6 +1128,7 @@ private fun ActionButton(
     gradient: Brush,
     isEnabled: Boolean,
     isActive: Boolean,
+    showCheckmark: Boolean = false,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -750,12 +1196,25 @@ private fun ActionButton(
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isEnabled || isActive) Color.White else TextMuted
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isEnabled || isActive) Color.White else TextMuted
+                    )
+                    if (showCheckmark) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Done",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -772,46 +1231,88 @@ private fun EarningsDashboard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color(0x10000000)),
-        shape = RoundedCornerShape(16.dp),
+            .shadow(6.dp, RoundedCornerShape(20.dp), spotColor = Color(0x15000000)),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CardWhite)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp)
+            modifier = Modifier.padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "💰 Earnings",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextBlack
-                )
-                Text(
-                    text = "₹${String.format("%.0f", dailyWage)}/day",
-                    fontSize = 14.sp,
-                    color = AccentGreen
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AccentGreen.copy(alpha = 0.12f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = AccentGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Earnings",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextBlack
+                    )
+                }
+                // Daily wage badge
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = AccentGreen.copy(alpha = 0.1f)
+                ) {
+                    Text(
+                        text = "₹${String.format("%.0f", dailyWage)}/day",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AccentGreen,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
             
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             
+            // Earnings row with responsive layout
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 EarningItem(
                     label = "Today",
                     amount = todayEarnings,
                     color = AccentGreen
                 )
+                // Divider
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(40.dp)
+                        .background(BorderLight)
+                )
                 EarningItem(
                     label = "This Week",
                     amount = weekEarnings,
                     color = AccentBrown
+                )
+                // Divider
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(40.dp)
+                        .background(BorderLight)
                 )
                 EarningItem(
                     label = "This Month",
@@ -830,17 +1331,19 @@ private fun EarningItem(
     color: Color
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 4.dp)
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
-            color = TextMuted
+            fontSize = 11.sp,
+            color = TextMuted,
+            fontWeight = FontWeight.Medium
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "₹${String.format("%.0f", amount)}",
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = color
         )
@@ -891,33 +1394,44 @@ private fun StatCard(
 ) {
     Card(
         modifier = modifier
-            .shadow(2.dp, RoundedCornerShape(12.dp), spotColor = Color(0x10000000)),
-        shape = RoundedCornerShape(12.dp),
+            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color(0x12000000)),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CardWhite)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(24.dp)
-            )
+            // Icon with colored background circle
+            Surface(
+                shape = CircleShape,
+                color = color.copy(alpha = 0.1f),
+                modifier = Modifier.size(32.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = value,
-                fontSize = 24.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextBlack
             )
             Text(
                 text = label,
-                fontSize = 11.sp,
-                color = TextMuted
+                fontSize = 10.sp,
+                color = TextMuted,
+                maxLines = 1,
+                fontWeight = FontWeight.Medium
             )
         }
     }
@@ -1227,6 +1741,7 @@ private fun CompanionDrawerContent(
     workerPhoto: String,
     dailyWage: Double,
     totalEarnings: Double,
+    chatUnreadCount: Int = 0,
     onProfileClick: () -> Unit,
     onChatClick: () -> Unit,
     onFindWorkClick: () -> Unit,
@@ -1359,7 +1874,8 @@ private fun CompanionDrawerContent(
             DrawerMenuItem(
                 icon = Icons.Outlined.Chat,
                 label = "Chat with Manager",
-                onClick = onChatClick
+                onClick = onChatClick,
+                badgeCount = chatUnreadCount
             )
             
             DrawerMenuItem(
@@ -1396,22 +1912,67 @@ private fun DrawerMenuItem(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    tint: Color = TextDark
+    tint: Color = TextDark,
+    badgeCount: Int = 0
 ) {
     NavigationDrawerItem(
         icon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint
-            )
+            Box {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = tint
+                )
+                // WhatsApp-style green badge
+                if (badgeCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 6.dp, y = (-4).dp)
+                            .size(if (badgeCount > 9) 18.dp else 16.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF25D366)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         },
         label = {
-            Text(
-                text = label,
-                color = tint,
-                fontWeight = FontWeight.Medium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    color = tint,
+                    fontWeight = if (badgeCount > 0) FontWeight.Bold else FontWeight.Medium
+                )
+                // Additional badge on the right side for visibility
+                if (badgeCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF25D366)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         },
         selected = false,
         onClick = onClick,

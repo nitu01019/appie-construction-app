@@ -231,7 +231,15 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.weight(1f))
                 
                 // Google Sign-In - Pre-warmed for instant response
+                // IMPORTANT: Credential Manager requires Activity context, not ContextWrapper
                 val context = androidx.compose.ui.platform.LocalContext.current
+                val activityContext = remember(context) {
+                    var ctx = context
+                    while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+                        ctx = ctx.baseContext
+                    }
+                    ctx as android.app.Activity
+                }
                 val scope = rememberCoroutineScope()
                 
                 // Get Hilt-injected GoogleAuthClient and pre-warm on first composition
@@ -250,22 +258,30 @@ fun LoginScreen(
                 TextButton(
                     onClick = {
                         isGoogleLoading = true
+                        android.util.Log.d("LoginScreen", "Google Sign-In button clicked")
                         scope.launch {
-                            val result = googleAuthClient.googleSignIn(context)
+                            android.util.Log.d("LoginScreen", "Calling googleSignIn with Activity context...")
+                            val result = googleAuthClient.googleSignIn(activityContext)
+                            android.util.Log.d("LoginScreen", "googleSignIn returned: ${result.javaClass.simpleName}")
                             isGoogleLoading = false
                             when (result) {
                                 is com.relo.appie.util.Resource.Success -> {
+                                    android.util.Log.d("LoginScreen", "SUCCESS - Got token, calling signInWithGoogleCredential")
                                     result.data?.idToken?.let { token ->
+                                        android.util.Log.d("LoginScreen", "Token length: ${token.length}")
                                         viewModel.signInWithGoogleCredential(token)
-                                    }
+                                    } ?: android.util.Log.e("LoginScreen", "ERROR - idToken is null!")
                                 }
                                 is com.relo.appie.util.Resource.Error -> {
+                                    android.util.Log.e("LoginScreen", "ERROR - ${result.message}")
                                     // Don't show toast for user cancellation
                                     if (result.message != "Sign-in cancelled") {
                                         android.widget.Toast.makeText(context, result.message, android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                                else -> { }
+                                else -> { 
+                                    android.util.Log.d("LoginScreen", "OTHER result: $result")
+                                }
                             }
                         }
                     },

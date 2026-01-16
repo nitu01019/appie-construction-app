@@ -34,46 +34,90 @@ class WorkerRepositoryImpl @Inject constructor(
     override fun getAllWorkers(contractorId: String): Flow<Resource<List<Worker>>> = callbackFlow {
         trySend(Resource.Loading())
         
-        // Query workers by contractorId (primary) - this is the correct field
-        val registration = firestore.collection(workersCollection)
+        // Combined workers from both queries
+        val workersByContractorId = mutableMapOf<String, Worker>()
+        val workersByUserId = mutableMapOf<String, Worker>()
+        
+        // Helper function to parse worker document safely
+        fun parseWorkerDoc(doc: com.google.firebase.firestore.DocumentSnapshot): Worker? {
+            return try {
+                doc.toObject(Worker::class.java)?.copy(
+                    workerId = doc.getString("workerId")?.takeIf { it.isNotBlank() } ?: doc.id
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("WorkerRepository", "Deserialization error: ${e.message}")
+                try {
+                    val data = doc.data ?: return null
+                    Worker(
+                        workerId = data["workerId"] as? String ?: doc.id,
+                        contractorId = data["contractorId"] as? String ?: "",
+                        userId = data["userId"] as? String ?: "",
+                        name = data["name"] as? String ?: "Unknown",
+                        phone = data["phone"] as? String ?: "",
+                        address = data["address"] as? String ?: "",
+                        dailyWage = (data["dailyWage"] as? Number)?.toDouble() ?: 0.0,
+                        emergencyContact = data["emergencyContact"] as? String ?: ""
+                    )
+                } catch (e2: Exception) {
+                    null
+                }
+            }
+        }
+        
+        // Helper to emit combined results
+        fun emitCombinedResults() {
+            val allWorkers = (workersByContractorId + workersByUserId).values.toList()
+            android.util.Log.d("WorkerRepository", "Total workers: ${allWorkers.size} (contractorId: ${workersByContractorId.size}, userId: ${workersByUserId.size})")
+            trySend(Resource.Success(allWorkers))
+        }
+        
+        // Query 1: Workers by contractorId (primary/new field)
+        val registration1 = firestore.collection(workersCollection)
             .whereEqualTo("contractorId", contractorId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(Resource.Error(error.message ?: "Sync error"))
+                    android.util.Log.e("WorkerRepository", "contractorId query error: ${error.message}")
                     return@addSnapshotListener
                 }
                 
                 if (snapshot != null) {
-                    val workers = snapshot.documents.mapNotNull { doc ->
-                        try {
-                            doc.toObject(Worker::class.java)?.copy(
-                                workerId = doc.getString("workerId")?.takeIf { it.isNotBlank() } ?: doc.id
-                            )
-                        } catch (e: Exception) {
-                            // Safe fallback parsing for enum mismatches
-                            android.util.Log.e("WorkerRepository", "Deserialization error: ${e.message}")
-                            try {
-                                val data = doc.data ?: return@mapNotNull null
-                                Worker(
-                                    workerId = data["workerId"] as? String ?: doc.id,
-                                    contractorId = data["contractorId"] as? String ?: "",
-                                    userId = data["userId"] as? String ?: "",
-                                    name = data["name"] as? String ?: "Unknown",
-                                    phone = data["phone"] as? String ?: "",
-                                    address = data["address"] as? String ?: "",
-                                    dailyWage = (data["dailyWage"] as? Number)?.toDouble() ?: 0.0,
-                                    emergencyContact = data["emergencyContact"] as? String ?: ""
-                                )
-                            } catch (e2: Exception) {
-                                null
+                    workersByContractorId.clear()
+                    snapshot.documents.forEach { doc ->
+                        parseWorkerDoc(doc)?.let { worker ->
+                            workersByContractorId[worker.workerId] = worker
+                        }
+                    }
+                    emitCombinedResults()
+                }
+            }
+        
+        // Query 2: Workers by userId (legacy/fallback field)
+        val registration2 = firestore.collection(workersCollection)
+            .whereEqualTo("userId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.e("WorkerRepository", "userId query error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    workersByUserId.clear()
+                    snapshot.documents.forEach { doc ->
+                        parseWorkerDoc(doc)?.let { worker ->
+                            // Only add if not already in contractorId results (avoid duplicates)
+                            if (!workersByContractorId.containsKey(worker.workerId)) {
+                                workersByUserId[worker.workerId] = worker
                             }
                         }
                     }
-                    trySend(Resource.Success(workers))
+                    emitCombinedResults()
                 }
             }
             
-        awaitClose { registration.remove() }
+        awaitClose { 
+            registration1.remove()
+            registration2.remove()
+        }
     }
 
 
@@ -304,13 +348,35 @@ class WorkerRepositoryImpl @Inject constructor(
                 ).await()
             
             // Step 4: Store session for CompanionHomeScreen to load profile
+            // CRITICAL: contractorId must be the manager's ID, NOT the worker's own ID
+            // If contractorId is empty, that's a data issue - don't fall back to worker.userId
+            val resolvedContractorId = if (worker.contractorId.isNotEmpty()) {
+                worker.contractorId
+            } else {
+                android.util.Log.w("OTP", "⚠️ Worker ${worker.workerId} has no contractorId! Chat features may not work.")
+                "" // Use empty string, don't fall back to userId which would break chat
+            }
+            
             sessionManager.setCompanionSession(
                 workerId = worker.workerId,
                 phone = worker.phone,
                 name = worker.name,
-                contractorId = worker.contractorId.ifEmpty { worker.userId }
+                contractorId = resolvedContractorId
             )
-            android.util.Log.d("OTP", "Session stored for worker: ${worker.workerId}, contractorId: ${worker.contractorId.ifEmpty { worker.userId }}")
+            android.util.Log.d("OTP", "Session stored for worker: ${worker.workerId}, contractorId: $resolvedContractorId")
+            
+            // Step 5: Subscribe to FCM topics for push notifications
+            // CRITICAL: This enables companions to receive chat notifications
+            if (resolvedContractorId.isNotEmpty()) {
+                com.relo.appie.data.service.MessagingService.subscribeToTopics(
+                    userId = worker.workerId,
+                    managerId = resolvedContractorId,
+                    projectIds = emptyList() // Projects will be subscribed separately when assigned
+                )
+                android.util.Log.d("OTP", "✅ Subscribed to FCM topics for manager: $resolvedContractorId")
+            } else {
+                android.util.Log.w("OTP", "⚠️ Cannot subscribe to FCM topics - no contractorId")
+            }
                 
             // Return updated worker
             emit(Resource.Success(worker.copy(isVerified = true)))
@@ -359,14 +425,23 @@ class WorkerRepositoryImpl @Inject constructor(
     override suspend fun sendOtpToPhone(phone: String): Flow<Resource<OtpResult>> = flow {
         emit(Resource.Loading())
         
+        android.util.Log.d("OTP_DEBUG", "═══════════════════════════════════════════════════")
+        android.util.Log.d("OTP_DEBUG", "📱 sendOtpToPhone START")
+        android.util.Log.d("OTP_DEBUG", "   - phone: $phone")
+        android.util.Log.d("OTP_DEBUG", "   - workersCollection: $workersCollection")
+        
         try {
             // Step 1: Find worker by phone (validates companion exists)
+            android.util.Log.d("OTP_DEBUG", "🔍 Step 1: Querying workers collection...")
             val workerSnapshot = firestore.collection(workersCollection)
                 .whereEqualTo("phone", phone)
                 .get()
                 .await()
             
+            android.util.Log.d("OTP_DEBUG", "   - Query result: ${workerSnapshot.documents.size} documents found")
+            
             if (workerSnapshot.isEmpty) {
+                android.util.Log.w("OTP_DEBUG", "❌ No worker found with phone: $phone")
                 emit(Resource.Success(OtpResult(
                     status = OtpStatus.INVALID_COMPANION,
                     message = "This phone number is not registered by any contractor. Please contact your contractor to add you."
@@ -377,6 +452,9 @@ class WorkerRepositoryImpl @Inject constructor(
             val workerDoc = workerSnapshot.documents[0]
             val workerId = workerDoc.id
             
+            android.util.Log.d("OTP_DEBUG", "✅ Worker found: $workerId")
+            android.util.Log.d("OTP_DEBUG", "   - Doc data: ${workerDoc.data}")
+            
             // Get contractorId - try new field first, fallback to userId for backward compatibility
             val contractorId = workerDoc.getString("contractorId")?.takeIf { it.isNotEmpty() }
                 ?: workerDoc.getString("userId") 
@@ -385,8 +463,12 @@ class WorkerRepositoryImpl @Inject constructor(
             val workerName = workerDoc.getString("name") ?: "Companion"
             val lastOtpTime = workerDoc.getLong("lastOtpSentAt") ?: 0
             
+            android.util.Log.d("OTP_DEBUG", "   - contractorId: $contractorId")
+            android.util.Log.d("OTP_DEBUG", "   - workerName: $workerName")
+            android.util.Log.d("OTP_DEBUG", "   - lastOtpTime: $lastOtpTime")
+            
             if (contractorId.isEmpty()) {
-                android.util.Log.e("OTP_ERROR", "Worker ${workerDoc.id} has no contractorId! This is a data integrity issue.")
+                android.util.Log.e("OTP_DEBUG", "❌ Worker ${workerDoc.id} has no contractorId!")
                 emit(Resource.Success(OtpResult(
                     status = OtpStatus.INVALID_COMPANION,
                     message = "Contractor mapping not found for this number. Please ask your contractor to re-add you."
@@ -395,9 +477,12 @@ class WorkerRepositoryImpl @Inject constructor(
             }
             
             // Step 2: Rate limiting check (1 OTP per 60 seconds)
+            android.util.Log.d("OTP_DEBUG", "🔍 Step 2: Rate limiting check...")
             val timeSinceLastOtp = System.currentTimeMillis() - lastOtpTime
+            android.util.Log.d("OTP_DEBUG", "   - timeSinceLastOtp: ${timeSinceLastOtp}ms")
             if (timeSinceLastOtp < 60_000) {
                 val waitSeconds = ((60_000 - timeSinceLastOtp) / 1000).toInt()
+                android.util.Log.w("OTP_DEBUG", "⏱️ Rate limited: wait $waitSeconds seconds")
                 emit(Resource.Success(OtpResult(
                     status = OtpStatus.RATE_LIMITED,
                     message = "Please wait $waitSeconds seconds before requesting a new OTP"
@@ -406,22 +491,27 @@ class WorkerRepositoryImpl @Inject constructor(
             }
             
             // Step 3: Get contractor details to send OTP to them
+            android.util.Log.d("OTP_DEBUG", "🔍 Step 3: Getting contractor details...")
             // Try 'contractors' collection first, then fallback to 'users'
             var contractorSnapshot = firestore.collection("contractors")
                 .document(contractorId)
                 .get()
                 .await()
             
+            android.util.Log.d("OTP_DEBUG", "   - contractors collection: ${contractorSnapshot.exists()}")
+            
             if (!contractorSnapshot.exists()) {
                 // Fallback to users collection
+                android.util.Log.d("OTP_DEBUG", "   - Trying users collection...")
                 contractorSnapshot = firestore.collection("users")
                     .document(contractorId)
                     .get()
                     .await()
+                android.util.Log.d("OTP_DEBUG", "   - users collection: ${contractorSnapshot.exists()}")
             }
             
             if (!contractorSnapshot.exists()) {
-                android.util.Log.e("OTP_ERROR", "Contractor $contractorId not found in 'contractors' or 'users' collection")
+                android.util.Log.e("OTP_DEBUG", "❌ Contractor $contractorId not found!")
                 emit(Resource.Success(OtpResult(
                     status = OtpStatus.DELIVERY_FAILED,
                     message = "Contractor not found. Please contact support."
@@ -433,13 +523,28 @@ class WorkerRepositoryImpl @Inject constructor(
             val contractorEmail = contractorSnapshot.getString("email") ?: ""
             val contractorName = contractorSnapshot.getString("name") ?: "Contractor"
             
-            // Update last OTP time for rate limiting
-            firestore.collection(workersCollection)
-                .document(workerId)
-                .update("lastOtpSentAt", System.currentTimeMillis())
-                .await()
+            android.util.Log.d("OTP_DEBUG", "✅ Contractor found:")
+            android.util.Log.d("OTP_DEBUG", "   - contractorName: $contractorName")
+            android.util.Log.d("OTP_DEBUG", "   - contractorPhone: $contractorPhone")
+            android.util.Log.d("OTP_DEBUG", "   - contractorEmail: $contractorEmail")
+            
+            // Update last OTP time for rate limiting (with timeout)
+            android.util.Log.d("OTP_DEBUG", "🔍 Step 4: Updating lastOtpSentAt...")
+            try {
+                kotlinx.coroutines.withTimeout(10000L) { // 10 second timeout
+                    firestore.collection(workersCollection)
+                        .document(workerId)
+                        .update("lastOtpSentAt", System.currentTimeMillis())
+                        .await()
+                }
+                android.util.Log.d("OTP_DEBUG", "   ✅ lastOtpSentAt updated")
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                android.util.Log.w("OTP_DEBUG", "   ⚠️ lastOtpSentAt update timed out, continuing anyway...")
+                // Continue with OTP sending even if rate limit update fails
+            }
             
             // Use OtpDeliveryService for GUARANTEED delivery (SMS / Email / Fallback)
+            android.util.Log.d("OTP_DEBUG", "🔍 Step 5: Calling OtpDeliveryService...")
             val deliveryResult = otpDeliveryService.sendOtp(
                 phoneNumber = phone,
                 contractorId = contractorId,
@@ -448,6 +553,11 @@ class WorkerRepositoryImpl @Inject constructor(
                 contractorEmail = contractorEmail,
                 workerName = workerName
             )
+            
+            android.util.Log.d("OTP_DEBUG", "✅ OtpDeliveryService result:")
+            android.util.Log.d("OTP_DEBUG", "   - status: ${deliveryResult.status}")
+            android.util.Log.d("OTP_DEBUG", "   - message: ${deliveryResult.message}")
+            android.util.Log.d("OTP_DEBUG", "   - otp: ${deliveryResult.otp}")
             
             // Map delivery result to OtpResult
             val status = when (deliveryResult.status) {
@@ -458,6 +568,9 @@ class WorkerRepositoryImpl @Inject constructor(
                 OtpDeliveryStatus.RATE_LIMITED -> OtpStatus.RATE_LIMITED
             }
             
+            android.util.Log.d("OTP_DEBUG", "✅ sendOtpToPhone COMPLETE - status: $status")
+            android.util.Log.d("OTP_DEBUG", "═══════════════════════════════════════════════════")
+            
             emit(Resource.Success(OtpResult(
                 status = status,
                 message = deliveryResult.message,
@@ -465,7 +578,9 @@ class WorkerRepositoryImpl @Inject constructor(
             )))
             
         } catch (e: Exception) {
-            android.util.Log.e("OTP_ERROR", "Failed to send OTP: ${e.message}")
+            android.util.Log.e("OTP_DEBUG", "❌ EXCEPTION in sendOtpToPhone: ${e.message}")
+            android.util.Log.e("OTP_DEBUG", "   - Stack trace: ${e.stackTraceToString()}")
+            android.util.Log.d("OTP_DEBUG", "═══════════════════════════════════════════════════")
             emit(Resource.Success(OtpResult(
                 status = OtpStatus.DELIVERY_FAILED,
                 message = "Failed to send OTP: ${e.message ?: "Unknown error"}"

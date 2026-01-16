@@ -1,3 +1,4 @@
+@file:Suppress("UNUSED_PARAMETER")
 package com.relo.appie.presentation.components
 
 import androidx.compose.foundation.background

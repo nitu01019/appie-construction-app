@@ -255,6 +255,7 @@ class DisappearingMessagesManager @Inject constructor(
      */
     suspend fun cleanupExpiredMessagesLocally() {
         try {
+            @Suppress("UNUSED_VARIABLE")
             val now = System.currentTimeMillis()
             // This would require adding expiresAt field to MessageEntity
             // messageDao.deleteExpiredMessages(now)

@@ -362,11 +362,17 @@ class CompanionRepositoryImpl @Inject constructor(
                     "attendanceType" to "",
                     "regularHours" to 0.0,
                     "overtimeHours" to 0.0,
-                    // Location fields
+                    // Location fields - IMPORTANT: Store with proper field names for model mapping
                     "latitude" to lat,
                     "longitude" to lon,
+                    "checkInLatitude" to lat,
+                    "checkInLongitude" to lon,
                     "checkInLocation" to hashMapOf("lat" to lat, "lon" to lon),
                     "checkInAddress" to checkInAddress,
+                    // Initialize checkout location fields
+                    "checkOutLatitude" to 0.0,
+                    "checkOutLongitude" to 0.0,
+                    "checkOutAddress" to "",
                     // Photo fields
                     "photoUrl" to checkInPhotoUrl,
                     "checkInPhotoUrl" to checkInPhotoUrl,
@@ -375,7 +381,7 @@ class CompanionRepositoryImpl @Inject constructor(
                 val docRef = firestore.collection("attendance").add(attendanceDoc).await()
                 attendanceId = docRef.id
                 
-                android.util.Log.d("CompanionRepo", "✅ Attendance CHECKED_IN for $companionName at $checkInAddress")
+                android.util.Log.d("CompanionRepo", "✅ Attendance CHECKED_IN for $companionName at $checkInAddress (${lat}, ${lon})")
             } else {
                 attendanceId = existingAttendance.documents[0].id
                 android.util.Log.d("CompanionRepo", "Attendance already exists for today, skipping")
@@ -558,7 +564,7 @@ class CompanionRepositoryImpl @Inject constructor(
                 val attendanceType = if (isFullDay) "FULL_DAY" else "HALF_DAY"
                 todayEarnings = if (isFullDay) dailyWage else dailyWage / 2
                 
-                // Update attendance record
+                // Update attendance record with location
                 firestore.collection("attendance")
                     .document(attendanceDoc.id)
                     .update(mapOf(
@@ -569,10 +575,14 @@ class CompanionRepositoryImpl @Inject constructor(
                         "hoursWorked" to hoursWorked,
                         "wageForDay" to todayEarnings,
                         "checkOutPhotoUrl" to checkOutPhotoUrl,
-                        "checkOutAddress" to checkOutAddress
+                        "checkOutAddress" to checkOutAddress,
+                        // IMPORTANT: Save checkout location coordinates
+                        "checkOutLatitude" to latitude,
+                        "checkOutLongitude" to longitude,
+                        "checkOutLocation" to hashMapOf("lat" to latitude, "lon" to longitude)
                     )).await()
                     
-                android.util.Log.d("CompanionRepo", "Attendance classified: $attendanceType, hours: $hoursWorked")
+                android.util.Log.d("CompanionRepo", "Attendance classified: $attendanceType, hours: $hoursWorked, location: ($latitude, $longitude)")
             }
             
             // Step 2: Update worker/companion with new totals

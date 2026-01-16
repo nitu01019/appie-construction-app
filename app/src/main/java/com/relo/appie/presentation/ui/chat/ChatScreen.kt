@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -39,6 +40,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import com.relo.appie.presentation.components.MessageStatusIcon
 
 // WhatsApp Colors
 private val WhatsAppGreen = Color(0xFF075E54)
@@ -52,7 +54,10 @@ fun ChatScreen(
     onNavigateBack: () -> Unit,
     viewModel: ChatViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection - pauses when not visible
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    
+    // OPTIMIZATION: Remember list state with initial position at bottom
     val listState = rememberLazyListState()
     val context = LocalContext.current
     
@@ -291,7 +296,13 @@ fun ChatScreen(
             contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
         ) {
-            items(uiState.messages.reversed(), key = { it.messageId }) { message ->
+            // Filter: Hide messages deleted for current user (DELETE_FOR_ME)
+            // Show messages deleted for everyone (with placeholder)
+            val visibleMessages = uiState.messages
+                .filter { it.isVisibleTo(uiState.currentUserId) }
+                .reversed()
+            
+            items(visibleMessages, key = { it.messageId }) { message ->
                 MessageBubble(message, uiState.currentUserId)
             }
         }
@@ -327,22 +338,21 @@ private fun AttachmentOption(
 fun MessageBubble(message: Message, currentUserId: String) {
     val isMe = message.senderId == currentUserId
     
-    val bubbleColor = if (isMe) WhatsAppSentBubble else Color.White
-    val textColor = DeepNavy
+    // Check if message is deleted for everyone - show placeholder
+    val isDeletedForEveryone = message.shouldShowDeletedPlaceholder()
     
-    val statusIcon = when (message.status) {
-        MessageStatus.PENDING -> "🕓"
-        MessageStatus.SENDING -> "⏳"
-        MessageStatus.SENT -> "✓"
-        MessageStatus.DELIVERED -> "✓✓"
-        MessageStatus.READ -> "✓✓"
-        MessageStatus.FAILED -> "❌"
+    // Deleted message styling
+    val bubbleColor = if (isDeletedForEveryone) {
+        Color.Gray.copy(alpha = 0.1f)
+    } else if (isMe) {
+        WhatsAppSentBubble
+    } else {
+        Color.White
     }
+    val textColor = if (isDeletedForEveryone) Color.Gray else DeepNavy
     
-    val statusColor = when (message.status) {
-        MessageStatus.READ -> Color(0xFF53BDEB)
-        else -> Color.Gray
-    }
+    // Message status is now handled by MessageStatusIcon component
+    // which properly renders single tick, double gray ticks, and double BLUE ticks
 
     Box(
         modifier = Modifier
@@ -362,7 +372,29 @@ fun MessageBubble(message: Message, currentUserId: String) {
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                when (message.type) {
+                // ═══════════════════════════════════════════════════════════════════
+                // DELETED MESSAGE - Show placeholder instead of content
+                // ═══════════════════════════════════════════════════════════════════
+                if (isDeletedForEveryone) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Block,
+                            contentDescription = "Deleted",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "This message was deleted",
+                            color = Color.Gray,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                        )
+                    }
+                } else when (message.type) {
                     MessageType.TEXT -> {
                         Text(
                             text = message.text ?: "",
@@ -443,11 +475,9 @@ fun MessageBubble(message: Message, currentUserId: String) {
                     )
                     if (isMe) {
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = statusIcon,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusColor,
-                            fontSize = 11.sp
+                        MessageStatusIcon(
+                            status = message.status,
+                            size = 16.dp
                         )
                     }
                 }

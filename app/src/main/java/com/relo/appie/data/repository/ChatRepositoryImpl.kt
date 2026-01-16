@@ -99,9 +99,15 @@ class ChatRepositoryImpl @Inject constructor(
     // ═══════════════════════════════════════════════════════════════════════════
 
     /**
-     * Observe all chat folders for current user
+     * Observe all chat folders for current user (REAL-TIME)
      * Returns: Global Chat (always first) + Project chats (sorted by last message)
+     * 
+     * REAL-TIME UPDATES:
+     * - When manager adds companion to project: New project appears INSTANTLY
+     * - When manager removes companion: Project disappears INSTANTLY
+     * - Message updates: Last message, unread count update in real-time
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeChatFolders(): Flow<List<ChatFolder>> = flow {
         val userId = currentUserId
         android.util.Log.d("ChatRepo", "observeChatFolders: userId=$userId")
@@ -118,26 +124,32 @@ class ChatRepositoryImpl @Inject constructor(
         val isManager = cachedIsManager ?: firestoreDataSource.isManager(userId).also { cachedIsManager = it }
         android.util.Log.d("ChatRepo", "observeChatFolders: isManager=$isManager")
         
-        // Get project IDs based on role
-        val projectIds = if (isManager) {
-            firestoreDataSource.getManagerProjects(userId)
+        // REAL-TIME: Observe project IDs based on role
+        // For companions: Uses real-time listener that updates when manager adds/removes them
+        val projectIdsFlow: Flow<List<String>> = if (isManager) {
+            // Manager: One-time fetch is fine (they control their own projects)
+            flowOf(firestoreDataSource.getManagerProjects(userId))
         } else {
-            firestoreDataSource.getAssignedProjects(userId)
+            // Companion: REAL-TIME listener for instant updates when added to projects
+            firestoreDataSource.observeAssignedProjects(userId)
         }
-        android.util.Log.d("ChatRepo", "observeChatFolders: projectIds=$projectIds (count=${projectIds.size})")
         
-        // Combine global chat + project chats
-        combine(
-            firestoreDataSource.observeGlobalChatMeta(managerId, userId),
-            if (projectIds.isNotEmpty()) {
-                firestoreDataSource.observeProjectChatFolders(projectIds)
-            } else {
-                flowOf(emptyList())
+        // Combine global chat + project chats with REAL-TIME project IDs
+        projectIdsFlow.flatMapLatest { projectIds ->
+            android.util.Log.d("ChatRepo", "observeChatFolders: projectIds updated (count=${projectIds.size})")
+            
+            combine(
+                firestoreDataSource.observeGlobalChatMeta(managerId, userId),
+                if (projectIds.isNotEmpty()) {
+                    firestoreDataSource.observeProjectChatFolders(projectIds)
+                } else {
+                    flowOf(emptyList())
+                }
+            ) { globalFolder, projectFolders ->
+                android.util.Log.d("ChatRepo", "observeChatFolders: globalFolder=${globalFolder.name}, projectFolders=${projectFolders.size}")
+                // Global chat always first, then projects sorted by last message time
+                listOf(globalFolder) + projectFolders.sortedByDescending { it.lastMessageTime }
             }
-        ) { globalFolder, projectFolders ->
-            android.util.Log.d("ChatRepo", "observeChatFolders: globalFolder=${globalFolder.name}, projectFolders=${projectFolders.size}")
-            // Global chat always first, then projects sorted by last message time
-            listOf(globalFolder) + projectFolders.sortedByDescending { it.lastMessageTime }
         }.collect { emit(it) }
     }
 
@@ -216,19 +228,36 @@ class ChatRepositoryImpl @Inject constructor(
      */
     override suspend fun sendGlobalMessage(text: String): Result<String> = withContext(Dispatchers.IO) {
         val userId = currentUserId
-        android.util.Log.d("ChatRepo", "sendGlobalMessage: userId=$userId, text=${text.take(20)}...")
+        android.util.Log.d("ChatRepo", "═══════════════════════════════════════════════════")
+        android.util.Log.d("ChatRepo", "📤 sendGlobalMessage START")
+        android.util.Log.d("ChatRepo", "   - userId: $userId")
+        android.util.Log.d("ChatRepo", "   - text: ${text.take(50)}...")
+        android.util.Log.d("ChatRepo", "   - auth.currentUser?.uid: ${auth.currentUser?.uid}")
+        android.util.Log.d("ChatRepo", "   - companionSession.workerId: ${companionSessionManager.getWorkerId()}")
+        android.util.Log.d("ChatRepo", "   - companionSession.contractorId: ${companionSessionManager.getContractorId()}")
         
         if (userId.isEmpty()) {
-            android.util.Log.e("ChatRepo", "sendGlobalMessage: User not logged in!")
+            android.util.Log.e("ChatRepo", "❌ sendGlobalMessage: User not logged in!")
             return@withContext Result.failure(Exception("User not logged in"))
         }
-        if (text.isBlank()) return@withContext Result.failure(Exception("Message cannot be empty"))
+        if (text.isBlank()) {
+            android.util.Log.e("ChatRepo", "❌ sendGlobalMessage: Message is empty!")
+            return@withContext Result.failure(Exception("Message cannot be empty"))
+        }
         
         val managerId = getManagerId()
         val profile = getUserProfile()
-        android.util.Log.d("ChatRepo", "sendGlobalMessage: managerId=$managerId, profile=${profile?.name}")
+        android.util.Log.d("ChatRepo", "   - managerId: $managerId")
+        android.util.Log.d("ChatRepo", "   - profile: ${profile?.name}, role=${profile?.role}")
         
-        firestoreDataSource.sendGlobalMessage(
+        if (managerId.isEmpty()) {
+            android.util.Log.e("ChatRepo", "❌ sendGlobalMessage: managerId is empty!")
+            return@withContext Result.failure(Exception("Manager ID not found"))
+        }
+        
+        android.util.Log.d("ChatRepo", "📤 Calling firestoreDataSource.sendGlobalMessage...")
+        
+        val result = firestoreDataSource.sendGlobalMessage(
             managerId = managerId,
             senderId = userId,
             senderName = profile?.name ?: "User",
@@ -236,6 +265,15 @@ class ChatRepositoryImpl @Inject constructor(
             senderRole = profile?.role ?: SenderRole.COMPANION,
             text = text.trim()
         )
+        
+        if (result.isSuccess) {
+            android.util.Log.d("ChatRepo", "✅ sendGlobalMessage SUCCESS: ${result.getOrNull()}")
+        } else {
+            android.util.Log.e("ChatRepo", "❌ sendGlobalMessage FAILED: ${result.exceptionOrNull()?.message}")
+        }
+        android.util.Log.d("ChatRepo", "═══════════════════════════════════════════════════")
+        
+        result
     }
 
     /**
@@ -279,12 +317,28 @@ class ChatRepositoryImpl @Inject constructor(
      */
     override suspend fun sendProjectMessage(projectId: String, text: String): Result<String> = withContext(Dispatchers.IO) {
         val userId = currentUserId
-        if (userId.isEmpty()) return@withContext Result.failure(Exception("User not logged in"))
-        if (text.isBlank()) return@withContext Result.failure(Exception("Message cannot be empty"))
+        android.util.Log.d("ChatRepo", "═══════════════════════════════════════════════════")
+        android.util.Log.d("ChatRepo", "📤 sendProjectMessage START")
+        android.util.Log.d("ChatRepo", "   - projectId: $projectId")
+        android.util.Log.d("ChatRepo", "   - userId: $userId")
+        android.util.Log.d("ChatRepo", "   - text: ${text.take(50)}...")
+        android.util.Log.d("ChatRepo", "   - auth.currentUser?.uid: ${auth.currentUser?.uid}")
+        android.util.Log.d("ChatRepo", "   - companionSession.workerId: ${companionSessionManager.getWorkerId()}")
+        
+        if (userId.isEmpty()) {
+            android.util.Log.e("ChatRepo", "❌ sendProjectMessage: User not logged in!")
+            return@withContext Result.failure(Exception("User not logged in"))
+        }
+        if (text.isBlank()) {
+            android.util.Log.e("ChatRepo", "❌ sendProjectMessage: Message is empty!")
+            return@withContext Result.failure(Exception("Message cannot be empty"))
+        }
         
         val profile = getUserProfile()
+        android.util.Log.d("ChatRepo", "   - profile: ${profile?.name}, role=${profile?.role}")
+        android.util.Log.d("ChatRepo", "📤 Calling firestoreDataSource.sendProjectMessage...")
         
-        firestoreDataSource.sendProjectMessage(
+        val result = firestoreDataSource.sendProjectMessage(
             projectId = projectId,
             senderId = userId,
             senderName = profile?.name ?: "User",
@@ -292,6 +346,15 @@ class ChatRepositoryImpl @Inject constructor(
             senderRole = profile?.role ?: SenderRole.COMPANION,
             text = text.trim()
         )
+        
+        if (result.isSuccess) {
+            android.util.Log.d("ChatRepo", "✅ sendProjectMessage SUCCESS: ${result.getOrNull()}")
+        } else {
+            android.util.Log.e("ChatRepo", "❌ sendProjectMessage FAILED: ${result.exceptionOrNull()?.message}")
+        }
+        android.util.Log.d("ChatRepo", "═══════════════════════════════════════════════════")
+        
+        result
     }
 
     /**

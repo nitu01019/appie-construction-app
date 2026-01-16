@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.relo.appie.BuildConfig
 import com.relo.appie.data.location.AutoLocationService
+import com.relo.appie.data.remote.google.GoogleAuthClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,6 +36,10 @@ class ConstructionManagerApp : Application() {
     @Inject
     lateinit var autoLocationService: AutoLocationService
     
+    // Google Auth Client for pre-warming (INSTANT Google Sign-In)
+    @Inject
+    lateinit var googleAuthClient: GoogleAuthClient
+    
     private val appScope = CoroutineScope(Dispatchers.IO)
     
     override fun onCreate() {
@@ -55,6 +60,21 @@ class ConstructionManagerApp : Application() {
                     // Already initialized, ignore
                 }
                 
+                // ═══════════════════════════════════════════════════════════════════════════
+                // PRE-WARM GOOGLE AUTH - Makes "Continue with Google" INSTANT!
+                // This initializes CredentialManager and builds the request in background
+                // so when user clicks sign-in, it's ready immediately (no delay)
+                // ═══════════════════════════════════════════════════════════════════════════
+                try {
+                    delay(500) // Small delay to let Hilt inject dependencies
+                    if (::googleAuthClient.isInitialized) {
+                        googleAuthClient.preWarm()
+                        android.util.Log.d("ConstructionManagerApp", "🚀 Google Auth pre-warmed - Sign-in will be INSTANT!")
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("ConstructionManagerApp", "⚠️ Google Auth pre-warm failed: ${e.message}")
+                }
+                
                 // Initialize background notification workers
                 try {
                     com.relo.appie.worker.NotificationScheduler.scheduleAllReminders(this@ConstructionManagerApp)
@@ -63,7 +83,7 @@ class ConstructionManagerApp : Application() {
                 }
                 
                 // Wait for Hilt to inject dependencies, then fetch location
-                delay(2000) // Give time for DI initialization
+                delay(1500) // Give time for DI initialization (reduced from 2000ms)
                 fetchLocationOnAppStart()
                 
             } catch (e: Exception) {

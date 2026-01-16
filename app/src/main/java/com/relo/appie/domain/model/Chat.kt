@@ -108,8 +108,28 @@ data class Message(
     // Edit/Delete
     val isEdited: Boolean = false,          // Message was edited
     val editedAt: Long? = null,             // When edited
-    val isDeleted: Boolean = false,         // Soft delete (shows "Message deleted")
-    val deletedAt: Long? = null,
+    val isDeleted: Boolean = false,         // DEPRECATED: Use isDeletedForEveryone instead
+    val deletedAt: Long? = null,            // DEPRECATED: Use deletedForEveryoneAt instead
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // WhatsApp-style Deletion System
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 
+    // DELETE_FOR_ME: Message hidden only for specific user(s)
+    //   - User IDs added to deletedFor list
+    //   - Message still visible to others
+    //   - UI: Don't show message at all for users in deletedFor
+    //
+    // DELETE_FOR_EVERYONE: Message deleted for all participants
+    //   - isDeletedForEveryone = true
+    //   - UI: Shows "🚫 This message was deleted" for everyone
+    //   - SECURITY: Only sender (senderId) can delete for everyone
+    //
+    // ═══════════════════════════════════════════════════════════════════════════
+    val deletedFor: List<String> = emptyList(),     // User IDs who deleted "for me"
+    val isDeletedForEveryone: Boolean = false,      // Shows "This message was deleted"
+    val deletedForEveryoneAt: Long? = null,         // When deleted for everyone
+    val deletedForEveryoneBy: String? = null,       // Who deleted (should match senderId)
     
     // Context fields
     val chatType: ChatFolderType = ChatFolderType.GLOBAL,
@@ -132,10 +152,45 @@ data class Message(
     }
     
     /**
+     * Check if message should be visible to user
+     * Returns false if deleted for this user
+     */
+    fun isVisibleTo(userId: String): Boolean {
+        // If deleted for everyone, still show (but as "deleted" message)
+        // If in deletedFor list, completely hide
+        return !deletedFor.contains(userId)
+    }
+    
+    /**
+     * Check if message should show "This message was deleted" placeholder
+     */
+    fun shouldShowDeletedPlaceholder(): Boolean {
+        return isDeletedForEveryone || isDeleted
+    }
+    
+    /**
+     * Check if user can delete this message for everyone
+     * Only sender can delete for everyone
+     */
+    fun canDeleteForEveryone(userId: String): Boolean {
+        // Only sender can delete for everyone
+        // Also check it's not already deleted
+        return senderId == userId && !isDeletedForEveryone
+    }
+    
+    /**
+     * Check if user can delete this message for themselves
+     */
+    fun canDeleteForMe(userId: String): Boolean {
+        // Anyone can delete for themselves, unless already deleted for them
+        return !deletedFor.contains(userId)
+    }
+    
+    /**
      * Get display text for message preview
      */
     fun getPreviewText(): String {
-        if (isDeleted) return "🚫 This message was deleted"
+        if (isDeletedForEveryone || isDeleted) return "🚫 This message was deleted"
         return when (type) {
             MessageType.TEXT -> text ?: ""
             MessageType.IMAGE -> "📷 Photo"
@@ -144,6 +199,14 @@ data class Message(
             MessageType.DOCUMENT -> "📄 ${fileName ?: "Document"}"
         }
     }
+}
+
+/**
+ * Deletion type - WhatsApp style
+ */
+enum class DeletionType {
+    DELETE_FOR_ME,      // Only hide for current user
+    DELETE_FOR_EVERYONE // Show "This message was deleted" for all
 }
 
 /**

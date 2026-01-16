@@ -50,13 +50,12 @@ class WorkerPhotoUploadTest {
     @Test
     fun `test local content URI is detected correctly`() {
         val contentUri = "content://media/picker_get_content/0/com.android.providers.media.photopicker/media/64"
-        val uri = Uri.parse(contentUri)
         
         // Should NOT start with http (local URI)
         assertFalse(contentUri.startsWith("http"))
         
-        // Should have content scheme
-        assertEquals("content", uri.scheme)
+        // Should have content scheme (check string directly since Uri.parse returns null in unit tests)
+        assertTrue(contentUri.startsWith("content://"))
         
         // Should not be blank
         assertTrue(contentUri.isNotBlank())
@@ -86,12 +85,15 @@ class WorkerPhotoUploadTest {
     @Test
     fun `test file URI scheme detection`() {
         val fileUri = "file:///storage/emulated/0/DCIM/Camera/photo.jpg"
-        val uri = Uri.parse(fileUri)
         
-        assertEquals("file", uri.scheme)
-        assertEquals("/storage/emulated/0/DCIM/Camera/photo.jpg", uri.path)
+        // Check scheme directly from string (Uri.parse returns null in unit tests)
+        assertTrue(fileUri.startsWith("file://"))
         
-        println("✅ File URI parsed correctly: ${uri.path}")
+        // Extract path manually
+        val path = fileUri.removePrefix("file://")
+        assertEquals("/storage/emulated/0/DCIM/Camera/photo.jpg", path)
+        
+        println("✅ File URI parsed correctly: $path")
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -239,10 +241,15 @@ class WorkerPhotoUploadTest {
         assertTrue("Step 1: Should detect upload needed", needsUpload)
         println("Step 1: ✅ Upload needed detected")
         
-        // Step 2: Parse URI
-        val uri = Uri.parse(originalUri)
-        assertEquals("Step 2: URI scheme", "content", uri.scheme)
-        println("Step 2: ✅ URI parsed, scheme: ${uri.scheme}")
+        // Step 2: Check URI scheme (string-based since Uri.parse returns null in unit tests)
+        val scheme = when {
+            originalUri.startsWith("content://") -> "content"
+            originalUri.startsWith("file://") -> "file"
+            originalUri.startsWith("http://") || originalUri.startsWith("https://") -> "http"
+            else -> "unknown"
+        }
+        assertEquals("Step 2: URI scheme", "content", scheme)
+        println("Step 2: ✅ URI parsed, scheme: $scheme")
         
         // Step 3: Simulate reading bytes (would use contentResolver in real code)
         val simulatedBytes = "fake image bytes".toByteArray()

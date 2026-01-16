@@ -1,10 +1,21 @@
+@file:Suppress("UNUSED_VARIABLE", "UNUSED_PARAMETER", "RedundantExplicitType")
 package com.relo.appie.presentation.ui.income
 
+import android.Manifest
+import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -13,23 +24,25 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.relo.appie.domain.model.IncomeSource
 import com.relo.appie.domain.model.PaymentMethod
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.VoiceAmountField
+import com.relo.appie.presentation.components.VoiceTextField
+import com.relo.appie.presentation.components.VoiceDescriptionField
+import com.relo.appie.util.IndianNumberParser
 import java.text.SimpleDateFormat
 import java.util.*
-import android.speech.tts.TextToSpeech
-import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.Box
-import com.relo.appie.util.VoiceRecognitionHelper
-import com.relo.appie.util.VoiceCommand
 
 /**
  * AddIncomeScreen - Record income/payment
@@ -54,53 +67,6 @@ fun AddIncomeScreen(
     
     var showSourceMenu by remember { mutableStateOf(false) }
     var showPaymentMethodMenu by remember { mutableStateOf(false) }
-    
-    // Voice: context + TTS default to Hindi/Hinglish, fallback to en-IN
-    val context = LocalContext.current
-    val tts = remember { mutableStateOf<TextToSpeech?>(null) }
-    LaunchedEffect(context) {
-        tts.value = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val hi = Locale("hi", "IN")
-                val res = tts.value?.isLanguageAvailable(hi)
-                if (res == TextToSpeech.LANG_AVAILABLE || res == TextToSpeech.LANG_COUNTRY_AVAILABLE) {
-                    tts.value?.language = hi
-                } else {
-                    tts.value?.language = Locale("en", "IN")
-                }
-            }
-        }
-    }
-    DisposableEffect(Unit) { onDispose { tts.value?.shutdown() } }
-
-    fun speakIncomeSummary(name: String, amountText: String) {
-        val amt = amountText.toDoubleOrNull()
-        val pretty = if (amt != null) String.format(Locale.US, "%.2f rupees", amt) else amountText
-        val phrase = "Income source: $name. Amount: $pretty."
-        tts.value?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "income_summary")
-    }
-
-    var listening by remember { mutableStateOf(false) }
-    val voiceHelper = remember {
-        VoiceRecognitionHelper(
-            context = context,
-            onResult = { cmd ->
-                when (cmd) {
-                    is VoiceCommand.AddIncome -> {
-                        amount = String.format(Locale.US, "%.0f", cmd.amount)
-                        if (!cmd.description.isNullOrBlank()) description = cmd.description
-                        speakIncomeSummary(getSourceDisplayName(source), amount)
-                    }
-                    else -> {}
-                }
-            },
-            onError = { /* TODO show snackbar if needed */ },
-            onListening = { listening = it }
-        )
-    }
-    
-    // val galleryLauncher = rememberLauncherForActivityResult(...) // Unused
-    // val galleryLauncher = rememberLauncherForActivityResult(...) // Unused
     
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
@@ -138,6 +104,44 @@ fun AddIncomeScreen(
             )
         }
     ) { paddingValues ->
+        val context = LocalContext.current
+        var isListening by remember { mutableStateOf(false) }
+        
+        // Voice recognition launcher
+        val voiceLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            isListening = false
+            val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spokenText.isNullOrBlank()) {
+                // Parse voice input to extract amount and details
+                val parsed = parseIncomeVoiceInput(spokenText)
+                if (parsed.amount > 0) {
+                    amount = parsed.amount.toLong().toString()
+                }
+                if (parsed.clientName.isNotBlank()) {
+                    clientName = parsed.clientName
+                }
+                if (parsed.description.isNotBlank()) {
+                    description = parsed.description
+                }
+                if (parsed.source != null) {
+                    source = parsed.source
+                }
+            }
+        }
+        
+        // Mic button animation
+        val pulseAnim by rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue = 1f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(600),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+        
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -147,6 +151,85 @@ fun AddIncomeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // ═══════════════════════════════════════════════════════════
+            // TAP TO SPEAK SECTION - Voice input to auto-fill all fields
+            // ═══════════════════════════════════════════════════════════
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFFE8F5E9)
+                ),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "🎤 Tap to Speak",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF2E7D32)
+                    )
+                    
+                    Text(
+                        text = "Say: \"5 lakh received from Sharma ji\" or \"50000 advance payment\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF558B2F),
+                        textAlign = TextAlign.Center
+                    )
+                    
+                    // Mic Button
+                    Surface(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .scale(if (isListening) pulseAnim else 1f)
+                            .clickable {
+                                isListening = true
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                                    putExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES, arrayOf("hi-IN", "en-IN"))
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलिए: \"5 लाख sharma ji से मिला\"")
+                                }
+                                voiceLauncher.launch(intent)
+                            },
+                        shape = CircleShape,
+                        color = if (isListening) Color(0xFF4CAF50) else Color(0xFF2E7D32)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Mic,
+                                contentDescription = "Speak",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                    
+                    if (isListening) {
+                        Text(
+                            text = "Listening...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF4CAF50),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            
+            Text(
+                text = "Or fill manually:",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            
             // Source *
             ExposedDropdownMenuBox(
                 expanded = showSourceMenu,
@@ -180,53 +263,19 @@ fun AddIncomeScreen(
                 }
             }
             
-            // Amount *
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = { Text("Amount (₹) *") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    leadingIcon = {
-                        Text("₹", style = MaterialTheme.typography.titleMedium)
-                    }
-                )
-                // Press-and-hold mic for voice
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .pointerInput(listening) {
-                            detectTapGestures(
-                                onPress = {
-                                    try {
-                                        voiceHelper.startListening()
-                                        tryAwaitRelease()
-                                    } finally {
-                                        voiceHelper.stopListening()
-                                    }
-                                }
-                            )
-                        }
-                ) {
-                    Icon(
-                        if (listening) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = "Hold to Speak",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(onClick = { speakIncomeSummary(getSourceDisplayName(source), amount) }, enabled = amount.isNotBlank() || description.isNotBlank()) {
-                    Icon(Icons.Default.VolumeUp, contentDescription = "Speak Summary")
-                }
-            }
+            // Amount * - Voice enabled (say "5 lakh" or "पांच लाख")
+            VoiceAmountField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = "Amount (₹) *"
+            )
             
-            // Client Name
-            OutlinedTextField(
+            // Client Name - Voice enabled
+            VoiceTextField(
                 value = clientName,
                 onValueChange = { clientName = it },
-                label = { Text("Client/Source Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+                label = "Client/Source Name",
+                placeholder = "Say or type client name",
                 leadingIcon = {
                     Icon(Icons.Default.Person, contentDescription = null)
                 }
@@ -264,37 +313,23 @@ fun AddIncomeScreen(
                 }
             }
             
-            // Reference Number
-            OutlinedTextField(
+            // Reference Number - Voice enabled
+            VoiceTextField(
                 value = referenceNumber,
                 onValueChange = { referenceNumber = it },
-                label = { Text("Transaction ID/Reference") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+                label = "Transaction ID/Reference",
+                placeholder = "UPI ID, Cheque no., etc.",
                 leadingIcon = {
                     Icon(Icons.Default.Receipt, contentDescription = null)
                 }
             )
             
-            // Voice Help
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("You can speak:", style = MaterialTheme.typography.labelLarge)
-                    Text("• 'Received 2 lakh from client'", style = MaterialTheme.typography.bodySmall)
-                    Text("• 'Aaj 50,000 income'", style = MaterialTheme.typography.bodySmall)
-                    Text("• 'Earned 1.5 crores from contract'", style = MaterialTheme.typography.bodySmall)
-                    Text("Amounts like crore/lakh are understood.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // Description
-            OutlinedTextField(
+            // Description - Voice enabled (Hindi speaks, English writes)
+            VoiceDescriptionField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text("Description/Notes") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5
+                label = "Description/Notes",
+                placeholder = "Speak or type details..."
             )
             
             // Date Display
@@ -384,4 +419,55 @@ private fun getSourceDisplayName(source: IncomeSource): String {
         IncomeSource.LOAN_RECEIVED -> "Loan Received"
         IncomeSource.OTHER_INCOME -> "Other Income"
     }
+}
+
+/**
+ * Parse voice input for income - extracts amount, client name, source type
+ * Supports Hindi and English mixed input
+ */
+private data class ParsedIncomeInput(
+    val amount: Double = 0.0,
+    val clientName: String = "",
+    val description: String = "",
+    val source: IncomeSource? = null
+)
+
+private fun parseIncomeVoiceInput(input: String): ParsedIncomeInput {
+    val lowerInput = input.lowercase()
+    var clientName = ""
+    val description = input
+    
+    // Extract amount using IndianNumberParser
+    val amount = IndianNumberParser.parseAmount(input) ?: 0.0
+    
+    // Detect source type from keywords
+    val source: IncomeSource? = when {
+        lowerInput.contains("advance") || lowerInput.contains("अग्रिम") || lowerInput.contains("एडवांस") -> IncomeSource.ADVANCE_PAYMENT
+        lowerInput.contains("loan") || lowerInput.contains("उधार") || lowerInput.contains("लोन") || lowerInput.contains("कर्ज") -> IncomeSource.LOAN_RECEIVED
+        lowerInput.contains("payment") || lowerInput.contains("पेमेंट") || lowerInput.contains("भुगतान") -> IncomeSource.PROJECT_PAYMENT
+        lowerInput.contains("received") || lowerInput.contains("मिला") || lowerInput.contains("आया") -> IncomeSource.PROJECT_PAYMENT
+        else -> null
+    }
+    
+    // Extract client name - look for patterns like "from X", "se X", "X से", "X ji", "X sahab"
+    val clientPatterns = listOf(
+        Regex("(?:from|से|se)\\s+([\\w\\s]+?)(?:\\s+(?:ji|sahab|sir|साहब|जी)|$)", RegexOption.IGNORE_CASE),
+        Regex("([\\w]+)\\s+(?:ji|sahab|sir|साहब|जी)\\s+(?:से|se|from)", RegexOption.IGNORE_CASE),
+        Regex("([\\w]+)\\s+(?:ji|sahab|sir|साहब|जी)", RegexOption.IGNORE_CASE)
+    )
+    
+    for (pattern in clientPatterns) {
+        val match = pattern.find(input)
+        if (match != null) {
+            clientName = match.groupValues[1].trim()
+            break
+        }
+    }
+    
+    return ParsedIncomeInput(
+        amount = amount,
+        clientName = clientName,
+        description = description,
+        source = source
+    )
 }

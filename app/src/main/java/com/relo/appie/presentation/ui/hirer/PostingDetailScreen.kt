@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.ApplicationStatus
 import com.relo.appie.domain.model.JobApplication
 import com.relo.appie.domain.model.RequirementPosting
@@ -31,8 +32,9 @@ fun PostingDetailScreen(
     onNavigateBack: () -> Unit,
     viewModel: HirerViewModel = hiltViewModel()
 ) {
-    val postingsState by viewModel.myPostings.collectAsState()
-    val applicationsState by viewModel.applications.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection
+    val postingsState by viewModel.myPostings.collectAsStateWithLifecycle()
+    val applicationsState by viewModel.applications.collectAsStateWithLifecycle()
     
     // Find the current posting from the list
     val posting = (postingsState as? UiState.Success)?.data?.find { it.requirementId == postingId }

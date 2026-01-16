@@ -10,125 +10,101 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 import com.relo.appie.R
 import com.relo.appie.presentation.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.*
-import javax.inject.Inject
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- * BACKGROUND LOCATION SERVICE - Foreground Service for Continuous Tracking
+ * BACKGROUND LOCATION SERVICE - MINIMAL Foreground Service (ON-DEMAND ONLY)
  * ═══════════════════════════════════════════════════════════════════════════════
  * 
- * This service runs in the foreground to ensure continuous location tracking
- * even when the app is in background. Required for Android 8.0+ to maintain
- * location updates.
+ * ⚠️ CRITICAL: This service does NOT continuously track location!
  * 
- * SECURITY:
- * - Only starts when user explicitly enables location sharing
- * - Shows notification so user is always aware tracking is active
- * - Automatically stops when user checks out
+ * PURPOSE:
+ * - Keeps foreground service alive so worker can respond to manager requests
+ * - Location is fetched ONLY when manager triggers a request
+ * - ZERO continuous location updates
+ * - ZERO memory accumulation
+ * - Phone storage is COMPLETELY SAFE
  * 
- * SCALABILITY:
- * - Uses optimized update intervals from LocationConfig
- * - Batches Firestore writes to reduce costs
- * - Automatically adjusts based on battery/network state
+ * HOW IT WORKS:
+ * 1. Worker checks in → Service starts (just notification, NO location tracking)
+ * 2. Manager requests location → OnDemandLocationManager fetches fresh GPS
+ * 3. Location sent to Firestore → Single document overwrite
+ * 4. 3 minutes timeout → Document deleted, location cleared
+ * 5. Worker checks out → Service stops
  * 
- * MODULARITY:
- * - Uses LocationProvider for actual location fetching
- * - Uses LocationUploader for Firestore writes
- * - Easy to swap out components
+ * MEMORY USAGE: O(0) - No location stored until manager requests
+ * FIRESTORE WRITES: Only when manager requests (~12/worker/day max)
  */
 @AndroidEntryPoint
 class BackgroundLocationService : Service() {
     
-    @Inject
-    lateinit var locationProvider: LocationProvider
+    // NOTE: LocationProvider NOT continuously used - only on-demand via OnDemandLocationManager
     
-    @Inject
-    lateinit var locationUploader: LocationUploader
-    
-    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var isTracking = false
+    private var isServiceRunning = false
     
     override fun onBind(intent: Intent?): IBinder? = null
     
     override fun onCreate() {
         super.onCreate()
-        android.util.Log.d(TAG, "🚀 BackgroundLocationService created")
+        android.util.Log.d(TAG, "🚀 BackgroundLocationService created (ON-DEMAND MODE - NO continuous tracking)")
         createNotificationChannel()
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START_TRACKING -> startTracking()
-            ACTION_STOP_TRACKING -> stopTracking()
+            ACTION_START_TRACKING -> startService()
+            ACTION_STOP_TRACKING -> stopService()
         }
         return START_STICKY
     }
     
     /**
-     * Start location tracking
+     * Start foreground service - NO LOCATION TRACKING HERE
+     * Location is fetched ONLY when manager requests via OnDemandLocationManager
      */
-    private fun startTracking() {
-        if (isTracking) {
-            android.util.Log.w(TAG, "⚠️ Already tracking, ignoring start request")
+    private fun startService() {
+        if (isServiceRunning) {
+            android.util.Log.w(TAG, "⚠️ Service already running")
             return
         }
         
-        android.util.Log.d(TAG, "▶️ Starting location tracking...")
-        isTracking = true
+        android.util.Log.d(TAG, "▶️ Starting foreground service (ON-DEMAND location only - NO continuous tracking)")
+        isServiceRunning = true
         
-        // Start as foreground service with notification
+        // Start foreground service with notification
+        // This keeps the service alive so we can respond to manager requests
+        // BUT we do NOT start any location tracking here!
         startForeground(LocationConfig.FOREGROUND_NOTIFICATION_ID, createNotification())
         
-        // Start location updates
-        serviceScope.launch {
-            locationProvider.getLocationUpdates(LocationConfig.BACKGROUND_UPDATE_INTERVAL_MS)
-                .collect { result ->
-                    when (result) {
-                        is LocationResult.Success -> {
-                            android.util.Log.d(TAG, "📍 Location update: ${result.location.latitude}, ${result.location.longitude}")
-                            locationUploader.uploadLocation(result)
-                        }
-                        is LocationResult.Error -> {
-                            android.util.Log.e(TAG, "❌ Location error: ${result.message}")
-                            // Try fallback
-                            tryFallbackLocation()
-                        }
-                    }
-                }
-        }
+        // ═══════════════════════════════════════════════════════════════════════════
+        // ⚠️ IMPORTANT: NO LOCATION TRACKING CODE HERE!
+        // Location is fetched ONLY when manager triggers via OnDemandLocationManager
+        // This ensures:
+        // - Zero memory usage when idle
+        // - Zero battery drain from GPS
+        // - Phone storage is completely safe
+        // ═══════════════════════════════════════════════════════════════════════════
+        
+        android.util.Log.d(TAG, "✅ Service ready to respond to manager location requests")
     }
     
     /**
-     * Try to get location using fallback methods
+     * Stop foreground service
      */
-    private suspend fun tryFallbackLocation() {
-        val result = locationProvider.getCurrentLocation()
-        if (result is LocationResult.Success) {
-            locationUploader.uploadLocation(result)
-        }
-    }
-    
-    /**
-     * Stop location tracking
-     */
-    private fun stopTracking() {
-        android.util.Log.d(TAG, "⏹️ Stopping location tracking...")
-        isTracking = false
-        serviceScope.coroutineContext.cancelChildren()
+    private fun stopService() {
+        android.util.Log.d(TAG, "⏹️ Stopping foreground service...")
+        isServiceRunning = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
     
     override fun onDestroy() {
         super.onDestroy()
-        serviceScope.cancel()
-        android.util.Log.d(TAG, "🛑 BackgroundLocationService destroyed")
+        isServiceRunning = false
+        android.util.Log.d(TAG, "🛑 BackgroundLocationService destroyed (no cleanup needed - no data stored)")
     }
     
     /**

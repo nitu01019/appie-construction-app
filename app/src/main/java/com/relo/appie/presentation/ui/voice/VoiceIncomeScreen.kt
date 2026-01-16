@@ -195,14 +195,15 @@ fun VoiceIncomeScreen(
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
             speakStep(VoiceIncomeStep.CONFIRM)
-            kotlinx.coroutines.delay(2000)
+            // Reduced delay - navigate faster while voice plays in background
+            kotlinx.coroutines.delay(800)
             onIncomeCreated()
         }
     }
     
     LaunchedEffect(currentStep) {
         if (currentStep == VoiceIncomeStep.WELCOME) {
-            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(200) // Reduced from 500ms
             speakStep(currentStep)
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.WorkerCardSkeleton
 import java.text.SimpleDateFormat
 import java.util.*
 import coil.compose.AsyncImage
@@ -111,10 +113,10 @@ fun OnlineAttendanceDashboard(
             // Companions List
             when (val state = companionsState) {
                 is UiState.Loading -> {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+                    // Show skeleton loading instead of spinner
+                    items(4) {
+                        WorkerCardSkeleton()
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
                 is UiState.Success -> {
@@ -124,13 +126,26 @@ fun OnlineAttendanceDashboard(
                             EmptyStateCard("No companions added yet")
                         }
                     } else {
-                        items(companions) { companion ->
+                        // OPTIMIZATION: Use key for efficient recomposition
+                        items(
+                            items = companions,
+                            key = { it.companionId }
+                        ) { companion ->
                             CompanionAttendanceCard(
                                 name = companion.name,
                                 status = companion.attendanceStatus,
                                 checkInTime = companion.checkInTime,
                                 checkOutTime = companion.checkOutTime,
                                 photoUrl = companion.photoUrl,
+                                checkInAddress = companion.checkInAddress,
+                                checkOutAddress = companion.checkOutAddress,
+                                checkInLatitude = companion.checkInLatitude,
+                                checkInLongitude = companion.checkInLongitude,
+                                currentLatitude = companion.currentLatitude,
+                                currentLongitude = companion.currentLongitude,
+                                locationCity = companion.locationCity,
+                                locationArea = companion.locationArea,
+                                distanceFromContractor = companion.distanceFromContractor,
                                 onClick = { onCompanionClick(companion.companionId) }
                             )
                         }
@@ -238,6 +253,15 @@ fun CompanionAttendanceCard(
     checkInTime: String?,
     checkOutTime: String?,
     photoUrl: String?,
+    checkInAddress: String? = null,
+    checkOutAddress: String? = null,
+    checkInLatitude: Double = 0.0,
+    checkInLongitude: Double = 0.0,
+    currentLatitude: Double = 0.0,
+    currentLongitude: Double = 0.0,
+    locationCity: String? = null,
+    locationArea: String? = null,
+    distanceFromContractor: String? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -279,7 +303,7 @@ fun CompanionAttendanceCard(
             
             Spacer(modifier = Modifier.width(12.dp))
             
-            // Name and Time
+            // Name, Time, and Location
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     name,
@@ -289,7 +313,7 @@ fun CompanionAttendanceCard(
                 
                 val timeText = when (status) {
                     "CHECKED_IN" -> "In: $checkInTime"
-                    "CHECKED_OUT" -> "Out: $checkOutTime"
+                    "CHECKED_OUT", "FULL_DAY", "HALF_DAY" -> "Out: $checkOutTime"
                     else -> "No activity"
                 }
                 
@@ -298,10 +322,103 @@ fun CompanionAttendanceCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
+                
+                // Show location - prefer current location, fall back to check-in location
+                val currentLocationText = if (!locationCity.isNullOrBlank() || !locationArea.isNullOrBlank()) {
+                    listOf(locationArea, locationCity).filterNot { it.isNullOrBlank() }.joinToString(", ")
+                } else null
+                
+                val locationText = currentLocationText ?: when (status) {
+                    "CHECKED_IN" -> checkInAddress
+                    "CHECKED_OUT", "FULL_DAY", "HALF_DAY" -> checkOutAddress ?: checkInAddress
+                    else -> null
+                }
+                
+                if (!locationText.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = Color.Gray,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            locationText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (currentLatitude != 0.0 && currentLongitude != 0.0) {
+                    // Show current coordinates if available
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = Color.Gray,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            "📍 ${String.format("%.4f", currentLatitude)}, ${String.format("%.4f", currentLongitude)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
+                    }
+                } else if (checkInLatitude != 0.0 && checkInLongitude != 0.0) {
+                    // Show check-in coordinates as fallback
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = Color.Gray,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            "📍 ${String.format("%.4f", checkInLatitude)}, ${String.format("%.4f", checkInLongitude)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
+                    }
+                }
             }
             
-            // Status Badge
-            AttendanceStatusBadge(status)
+            // Distance badge and Status Badge in a column
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Distance from contractor
+                if (!distanceFromContractor.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xFFE3F2FD),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = "📍 $distanceFromContractor",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF1976D2),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                
+                // Status Badge
+                AttendanceStatusBadge(status)
+            }
         }
     }
 }

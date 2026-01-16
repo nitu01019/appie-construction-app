@@ -4,20 +4,30 @@ import com.relo.appie.domain.repository.AuthRepository
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 import com.relo.appie.presentation.ui.auth.ValidationState
 import com.relo.appie.util.Resource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mock
 import org.mockito.Mockito.*
 import org.mockito.MockitoAnnotations
+import org.mockito.kotlin.anyOrNull
 
 /**
  * Registration Flow Tests
  * Tests for email/phone validation and registration functionality
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class RegistrationFlowTests {
     
     companion object {
@@ -32,6 +42,8 @@ class RegistrationFlowTests {
         private const val TEST_SHORT_PHONE = "12345"
         private const val TEST_INVALID_EMAIL = "notanemail"
     }
+    
+    private val testDispatcher = StandardTestDispatcher()
 
     @Mock
     private lateinit var authRepository: AuthRepository
@@ -52,8 +64,18 @@ class RegistrationFlowTests {
 
     @Before
     fun setup() {
+        Dispatchers.setMain(testDispatcher)
         MockitoAnnotations.openMocks(this)
+        
+        // Setup default mock behavior for isLoggedIn (called in init)
+        `when`(authRepository.isLoggedIn()).thenReturn(false)
+        
         viewModel = AuthViewModel(authRepository, globalUserProfileStore, appPreloader, locationService, locationPersistenceService)
+    }
+    
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
     }
 
     // ==================== EMAIL VALIDATION TESTS ====================
@@ -70,9 +92,12 @@ class RegistrationFlowTests {
         // When: Validating the email
         viewModel.validateEmail(TEST_EMAIL)
         
-        // Then: State should be Invalid
-        // Note: Due to debounce, would need to wait or test differently
-        verify(authRepository, timeout(500)).checkEmailExists(TEST_EMAIL)
+        // Advance past debounce delay (300ms)
+        advanceTimeBy(350)
+        advanceUntilIdle()
+        
+        // Then: Repository should be called
+        verify(authRepository).checkEmailExists(TEST_EMAIL)
     }
 
     /**
@@ -87,8 +112,12 @@ class RegistrationFlowTests {
         // When: Validating the email
         viewModel.validateEmail(TEST_NEW_EMAIL)
         
+        // Advance past debounce delay (300ms)
+        advanceTimeBy(350)
+        advanceUntilIdle()
+        
         // Then: Repository should be called
-        verify(authRepository, timeout(500)).checkEmailExists(TEST_NEW_EMAIL)
+        verify(authRepository).checkEmailExists(TEST_NEW_EMAIL)
     }
 
     /**
@@ -99,6 +128,8 @@ class RegistrationFlowTests {
         // Given: An invalid email format
         // When: Validating the email
         viewModel.validateEmail(TEST_INVALID_EMAIL)
+        
+        advanceUntilIdle()
         
         // Then: Repository should NOT be called
         verify(authRepository, never()).checkEmailExists(anyString())
@@ -118,8 +149,12 @@ class RegistrationFlowTests {
         // When: Validating the phone
         viewModel.validatePhone(TEST_PHONE)
         
+        // Advance past debounce delay (300ms)
+        advanceTimeBy(350)
+        advanceUntilIdle()
+        
         // Then: Repository should be called
-        verify(authRepository, timeout(500)).checkPhoneExists(TEST_PHONE)
+        verify(authRepository).checkPhoneExists(TEST_PHONE)
     }
 
     /**
@@ -134,8 +169,12 @@ class RegistrationFlowTests {
         // When: Validating the phone
         viewModel.validatePhone(TEST_NEW_PHONE)
         
+        // Advance past debounce delay (300ms)
+        advanceTimeBy(350)
+        advanceUntilIdle()
+        
         // Then: Repository should be called
-        verify(authRepository, timeout(500)).checkPhoneExists(TEST_NEW_PHONE)
+        verify(authRepository).checkPhoneExists(TEST_NEW_PHONE)
     }
 
     /**
@@ -158,12 +197,21 @@ class RegistrationFlowTests {
      */
     @Test
     fun `email registration calls repository with correct parameters`() = runTest {
-        // Given: Valid registration data
+        // Given: Valid registration data - setup mock
+        `when`(authRepository.registerContractor(
+            name = anyString(),
+            email = anyString(),
+            phone = anyString(),
+            password = anyString(),
+            profilePhoto = anyOrNull()
+        )).thenReturn(flowOf(Resource.Loading()))
+        
         // When: Registering
         viewModel.registerWithEmail(TEST_EMAIL, TEST_PASSWORD, TEST_NAME, TEST_PHONE)
+        advanceUntilIdle()
         
         // Then: Repository should be called
-        verify(authRepository, timeout(1000)).registerContractor(
+        verify(authRepository).registerContractor(
             name = TEST_NAME,
             email = TEST_EMAIL,
             phone = TEST_PHONE,
@@ -177,12 +225,16 @@ class RegistrationFlowTests {
      */
     @Test
     fun `phone registration calls repository with correct parameters`() = runTest {
-        // Given: Valid phone registration data
+        // Given: Valid phone registration data - setup mock
+        `when`(authRepository.registerWithPhone(anyString(), anyString(), anyString()))
+            .thenReturn(flowOf(Resource.Loading()))
+        
         // When: Registering with phone
         viewModel.registerWithPhone(TEST_NAME, TEST_PHONE, TEST_PASSWORD)
+        advanceUntilIdle()
         
         // Then: Repository should be called
-        verify(authRepository, timeout(1000)).registerWithPhone(
+        verify(authRepository).registerWithPhone(
             name = TEST_NAME,
             phone = TEST_PHONE,
             password = TEST_PASSWORD
@@ -197,6 +249,7 @@ class RegistrationFlowTests {
         // Given: Empty name
         // When: Registering with phone
         viewModel.registerWithPhone("", TEST_PHONE, TEST_PASSWORD)
+        advanceUntilIdle()
         
         // Then: Repository should NOT be called
         verify(authRepository, never()).registerWithPhone(anyString(), anyString(), anyString())
@@ -210,6 +263,7 @@ class RegistrationFlowTests {
         // Given: Short phone
         // When: Registering with phone
         viewModel.registerWithPhone(TEST_NAME, TEST_SHORT_PHONE, TEST_PASSWORD)
+        advanceUntilIdle()
         
         // Then: Repository should NOT be called
         verify(authRepository, never()).registerWithPhone(anyString(), anyString(), anyString())
@@ -223,6 +277,7 @@ class RegistrationFlowTests {
         // Given: Short password
         // When: Registering with phone
         viewModel.registerWithPhone(TEST_NAME, TEST_PHONE, TEST_SHORT_PASSWORD)
+        advanceUntilIdle()
         
         // Then: Repository should NOT be called
         verify(authRepository, never()).registerWithPhone(anyString(), anyString(), anyString())

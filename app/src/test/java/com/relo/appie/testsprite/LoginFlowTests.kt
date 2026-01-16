@@ -3,8 +3,15 @@ package com.relo.appie.testsprite
 import com.relo.appie.domain.repository.AuthRepository
 import com.relo.appie.presentation.ui.auth.AuthViewModel
 import com.relo.appie.util.Resource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Test
 import org.mockito.Mock
 import org.mockito.Mockito.*
@@ -15,6 +22,7 @@ import org.junit.Before
  * Login Flow Tests
  * Tests for login functionality with email/phone conversion
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LoginFlowTests {
     
     companion object {
@@ -23,6 +31,9 @@ class LoginFlowTests {
         private const val TEST_PHONE = "9876543210"
         private const val TEST_EMAIL = "test@example.com"
     }
+    
+    private val testDispatcher = StandardTestDispatcher()
+    
     @Mock
     private lateinit var authRepository: AuthRepository
     
@@ -42,8 +53,18 @@ class LoginFlowTests {
 
     @Before
     fun setup() {
+        Dispatchers.setMain(testDispatcher)
         MockitoAnnotations.openMocks(this)
+        
+        // Setup default mock behavior for isLoggedIn (called in init)
+        `when`(authRepository.isLoggedIn()).thenReturn(false)
+        
         viewModel = AuthViewModel(authRepository, globalUserProfileStore, appPreloader, locationService, locationPersistenceService)
+    }
+    
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
     }
 
     @Test
@@ -57,6 +78,7 @@ class LoginFlowTests {
             .thenReturn(flowOf(Resource.Loading()))
 
         viewModel.login(phone, password)
+        advanceUntilIdle()
 
         verify(authRepository).loginWithEmail(expectedEmail, password)
     }
@@ -70,6 +92,7 @@ class LoginFlowTests {
             .thenReturn(flowOf(Resource.Loading()))
 
         viewModel.login(email, password)
+        advanceUntilIdle()
 
         verify(authRepository).loginWithEmail(email, password)
     }

@@ -42,7 +42,12 @@ class CompanionViewModel @Inject constructor(
     private val workerRepository: WorkerRepository,
     private val sessionManager: CompanionSessionManager,
     private val auth: FirebaseAuth,
-    private val attendancePreferences: com.relo.appie.data.local.preferences.AttendancePreferences
+    private val attendancePreferences: com.relo.appie.data.local.preferences.AttendancePreferences,
+    private val companionDataCache: com.relo.appie.data.cache.CompanionDataCache,
+    private val aggressiveLocationProvider: com.relo.appie.data.location.AggressiveLocationProvider,
+    private val dailyWorkerCountRepository: com.relo.appie.domain.repository.DailyWorkerCountRepository,
+    private val onDemandLocationManager: com.relo.appie.data.location.OnDemandLocationManager,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
 
     private val _createState = MutableStateFlow<UiState<Companion>>(UiState.Empty)
@@ -53,6 +58,58 @@ class CompanionViewModel @Inject constructor(
     
     private val _updateState = MutableStateFlow<UiState<Unit>>(UiState.Empty)
     val updateState: StateFlow<UiState<Unit>> = _updateState.asStateFlow()
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // CHAT UNREAD COUNT - For badge display in drawer
+    // ═══════════════════════════════════════════════════════════════════════════════
+    private val _totalChatUnreadCount = MutableStateFlow(0)
+    val totalChatUnreadCount: StateFlow<Int> = _totalChatUnreadCount.asStateFlow()
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // PRE-RENDERING: Expose cached data for instant UI display
+    // ═══════════════════════════════════════════════════════════════════════════════
+    val preRenderedHome: StateFlow<com.relo.appie.data.cache.PreRenderedCompanionHome> = companionDataCache.preRenderedHome
+    val preRenderedProjects: StateFlow<List<com.relo.appie.domain.model.Project>> = companionDataCache.assignedProjects
+    val todayAttendanceCache: StateFlow<com.relo.appie.data.cache.TodayAttendanceState> = companionDataCache.todayAttendance
+    val isInitialLoading: StateFlow<Boolean> = companionDataCache.isInitialLoading
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // CHECKOUT FLOW STATE - Project Selection & Daily Worker Count
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    /**
+     * Show project selection bottom sheet
+     */
+    private val _showProjectSelection = MutableStateFlow(false)
+    val showProjectSelection: StateFlow<Boolean> = _showProjectSelection.asStateFlow()
+    
+    /**
+     * Show daily worker count dialog
+     */
+    private val _showWorkerCountDialog = MutableStateFlow(false)
+    val showWorkerCountDialog: StateFlow<Boolean> = _showWorkerCountDialog.asStateFlow()
+    
+    /**
+     * Worker count submission state
+     */
+    private val _workerCountSubmitState = MutableStateFlow<WorkerCountSubmitState>(WorkerCountSubmitState.Idle)
+    val workerCountSubmitState: StateFlow<WorkerCountSubmitState> = _workerCountSubmitState.asStateFlow()
+    
+    /**
+     * Currently selected project for checkout
+     */
+    private val _selectedProjectId = MutableStateFlow<String?>(null)
+    val selectedProjectId: StateFlow<String?> = _selectedProjectId.asStateFlow()
+    
+    private val _selectedProjectName = MutableStateFlow<String?>(null)
+    val selectedProjectName: StateFlow<String?> = _selectedProjectName.asStateFlow()
+    
+    /**
+     * Pending checkout data - saved while showing dialogs
+     */
+    private var pendingCheckoutPhotoUri: String = ""
+    private var pendingCheckoutLatitude: Double = 0.0
+    private var pendingCheckoutLongitude: Double = 0.0
     
     /**
      * Current Worker ID - Set when worker logs in via OTP
@@ -230,6 +287,75 @@ class CompanionViewModel @Inject constructor(
     
     init {
         checkExistingProfile()
+        observeChatUnreadCount()
+    }
+    
+    /**
+     * Observe total chat unread count for badge display
+     * Aggregates unread messages from global chat and project chats
+     */
+    private fun observeChatUnreadCount() {
+        viewModelScope.launch {
+            try {
+                val workerId = sessionManager.getWorkerId() ?: return@launch
+                val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                
+                // Listen to unread counts from chat_unread collection
+                firestore.collection("chat_unread")
+                    .document(workerId)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            android.util.Log.e("CompanionVM", "Error observing unread count: ${error.message}")
+                            return@addSnapshotListener
+                        }
+                        
+                        if (snapshot != null && snapshot.exists()) {
+                            val globalUnread = (snapshot.getLong("globalChatUnread") ?: 0L).toInt()
+                            val projectUnreadMap = snapshot.get("projectChatsUnread") as? Map<String, Long> ?: emptyMap()
+                            val totalProjectUnread = projectUnreadMap.values.sumOf { it.toInt() }
+                            
+                            val total = globalUnread + totalProjectUnread
+                            _totalChatUnreadCount.value = total
+                            android.util.Log.d("CompanionVM", "📬 Chat unread count: $total (global=$globalUnread, projects=$totalProjectUnread)")
+                        } else {
+                            _totalChatUnreadCount.value = 0
+                        }
+                    }
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "Failed to observe chat unread count: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Mark chat as read - clears unread count for specific chat
+     * Called when user opens a chat
+     */
+    fun markChatAsRead(chatId: String, isGlobalChat: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val workerId = sessionManager.getWorkerId() ?: return@launch
+                val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                
+                val updates = if (isGlobalChat) {
+                    mapOf("globalChatUnread" to 0)
+                } else {
+                    mapOf("projectChatsUnread.$chatId" to com.google.firebase.firestore.FieldValue.delete())
+                }
+                
+                firestore.collection("chat_unread")
+                    .document(workerId)
+                    .update(updates)
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionVM", "✅ Marked chat as read: ${if (isGlobalChat) "global" else chatId}")
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionVM", "Failed to mark chat as read: ${e.message}")
+                    }
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "Error marking chat as read: ${e.message}")
+            }
+        }
     }
     
     fun checkExistingProfile() {
@@ -313,6 +439,10 @@ class CompanionViewModel @Inject constructor(
                             _currentWorkerId.value = worker.workerId
                             android.util.Log.d("CompanionVM", "🆔 Set currentWorkerId: ${worker.workerId}")
                             
+                            // 📍 FETCH AND UPLOAD LOCATION ON LOGIN
+                            // This ensures we always have companion location even before check-in
+                            fetchAndUploadLocationOnLogin(worker.workerId, worker.contractorId)
+                            
                             // Load today's attendance state (Local First)
                             loadTodayAttendanceState(worker.workerId, companion)
                             loadAttendanceSummaries(worker.workerId, companion)
@@ -322,6 +452,86 @@ class CompanionViewModel @Inject constructor(
                     }
                     is Resource.Error -> _profileState.value = UiState.Error(resource.message ?: "Failed to load")
                 }
+            }
+        }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // GUARD: Prevent repeated location uploads (causes UI flickering)
+    // ═══════════════════════════════════════════════════════════════════════════
+    private var hasUploadedLocationThisSession = false
+    
+    /**
+     * 📍 FETCH AND UPLOAD LOCATION ON LOGIN (ONCE PER SESSION)
+     * Uses AggressiveLocationProvider to get location by ANY means:
+     * GPS → Network → Cell Tower → IP Geolocation → Stored Location
+     * 
+     * This ensures contractor can always see companion's location on the map.
+     * 
+     * ⚠️ CRITICAL: Only uploads ONCE per app session to prevent UI flickering!
+     * The issue was: every profile reload was updating lastLocationUpdate,
+     * which triggered Firestore listeners, causing infinite UI re-renders.
+     */
+    private fun fetchAndUploadLocationOnLogin(workerId: String, contractorId: String) {
+        // ═══════════════════════════════════════════════════════════════════════════
+        // GUARD: Only upload location ONCE per session
+        // This prevents: location update → listener fires → UI re-render → profile reload → location update (infinite loop)
+        // ═══════════════════════════════════════════════════════════════════════════
+        if (hasUploadedLocationThisSession) {
+            android.util.Log.d("CompanionVM", "📍 Location already uploaded this session - skipping to prevent flickering")
+            return
+        }
+        hasUploadedLocationThisSession = true
+        
+        viewModelScope.launch {
+            try {
+                android.util.Log.d("CompanionVM", "📍 Fetching location on login for worker: $workerId (ONCE per session)")
+                
+                val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                
+                // Use injected AggressiveLocationProvider for guaranteed location
+                val locationResult = aggressiveLocationProvider.getLocation()
+                
+                android.util.Log.d("CompanionVM", "📍 Location fetched (${locationResult.source}): ${locationResult.latitude}, ${locationResult.longitude}")
+                android.util.Log.d("CompanionVM", "📍 City: ${locationResult.city}, Area: ${locationResult.area}")
+                
+                // Upload location to Firestore workers collection
+                // NOTE: We use a fixed timestamp format to prevent unnecessary Firestore listener triggers
+                val now = System.currentTimeMillis()
+                val locationData = mapOf(
+                    "location" to mapOf(
+                        "latitude" to locationResult.latitude,
+                        "longitude" to locationResult.longitude,
+                        "accuracy" to locationResult.accuracy,
+                        "source" to locationResult.source.name,
+                        "city" to locationResult.city,
+                        "area" to locationResult.area,
+                        "updatedAt" to now
+                    ),
+                    "lastLocationUpdate" to com.google.firebase.Timestamp(now / 1000, ((now % 1000) * 1000000).toInt())
+                )
+                
+                // Update worker document with location
+                firestore.collection("workers")
+                    .document(workerId)
+                    .update(locationData)
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionVM", "✅ Location uploaded to Firestore for worker: $workerId (once per session)")
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionVM", "❌ Failed to upload location: ${e.message}")
+                    }
+                
+                // ═══════════════════════════════════════════════════════════════════════════
+                // ⚠️ REMOVED: location_history writes on login
+                // This was causing unlimited document creation and filling up Firestore
+                // Location is now only stored in workers/{workerId}/location (single overwrite)
+                // Manager can see location via live_tracking/{workerId} when they request it
+                // ═══════════════════════════════════════════════════════════════════════════
+                android.util.Log.d("CompanionVM", "📍 Location saved to worker document (no history accumulation)")
+                    
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "❌ Failed to fetch/upload location on login: ${e.message}")
             }
         }
     }
@@ -755,6 +965,23 @@ class CompanionViewModel @Inject constructor(
                          attendancePreferences.setCheckIn(workerId, serverTime, serverDateString)
                          android.util.Log.d("CompanionVM", "💾 Saved serverDateString: $serverDateString from serverTime: $serverTime")
                         
+                        // 📍 START IN-MEMORY LOCATION TRACKING (NO CONTINUOUS FIRESTORE WRITES)
+                        // Location is kept in memory only - uploaded ONLY when manager requests
+                        try {
+                            com.relo.appie.data.location.BackgroundLocationService.startTracking(appContext)
+                            android.util.Log.d("CompanionVM", "📍 Started in-memory location tracking")
+                            
+                            // 👂 START LISTENING FOR MANAGER'S LOCATION REQUESTS
+                            // Manager can trigger on-demand location sharing (3 min max)
+                            onDemandLocationManager.startListeningForTriggers(workerId)
+                            android.util.Log.d("CompanionVM", "👂 Started listening for manager location requests")
+                        } catch (e: Exception) {
+                            android.util.Log.e("CompanionVM", "⚠️ Failed to start location tracking: ${e.message}")
+                        }
+                        
+                        // 🔔 SEND CHECK-IN NOTIFICATION TO MANAGER
+                        sendCheckInNotificationToManager(companion, serverTime)
+                        
                         _capturedPhotoUri = ""
                         _capturedLatitude = 0.0
                         _capturedLongitude = 0.0
@@ -776,6 +1003,326 @@ class CompanionViewModel @Inject constructor(
         }
     }
     
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // CHECKOUT FLOW METHODS - Project Selection → Worker Count → Photo → Checkout
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    /**
+     * 🎯 INITIATE CHECKOUT - Entry point when user taps "Check Out"
+     * 
+     * FLOW:
+     * 1. If multiple projects → Show ProjectSelectionBottomSheet
+     * 2. After project selected (or single project) → Show DailyWorkerCountDialog
+     * 3. After worker count submitted → Capture photo
+     * 4. After photo → Complete checkout with all data
+     * 
+     * This ensures manager gets daily worker count BEFORE checkout completes.
+     */
+    fun initiateCheckout() {
+        android.util.Log.d("CompanionVM", "🔴 initiateCheckout() called")
+        
+        val projects = preRenderedProjects.value
+        
+        if (projects.size > 1) {
+            // Multiple projects - show selection first
+            android.util.Log.d("CompanionVM", "📋 Multiple projects (${projects.size}) - showing selection")
+            _showProjectSelection.value = true
+        } else if (projects.size == 1) {
+            // Single project - auto-select and show worker count
+            val project = projects.first()
+            android.util.Log.d("CompanionVM", "📋 Single project - auto-selecting: ${project.projectName}")
+            _selectedProjectId.value = project.projectId
+            _selectedProjectName.value = project.projectName
+            _showWorkerCountDialog.value = true
+        } else {
+            // No projects - show worker count with empty project
+            android.util.Log.d("CompanionVM", "📋 No projects assigned - showing worker count")
+            _selectedProjectId.value = ""
+            _selectedProjectName.value = "General"
+            _showWorkerCountDialog.value = true
+        }
+    }
+    
+    /**
+     * Called when user selects a project from the bottom sheet
+     */
+    fun onProjectSelectedForCheckout(projectId: String, projectName: String) {
+        android.util.Log.d("CompanionVM", "📋 Project selected: $projectName ($projectId)")
+        _selectedProjectId.value = projectId
+        _selectedProjectName.value = projectName
+        _showProjectSelection.value = false
+        
+        // Show worker count dialog after project selection
+        _showWorkerCountDialog.value = true
+    }
+    
+    /**
+     * Dismiss project selection without proceeding
+     */
+    fun dismissProjectSelection() {
+        _showProjectSelection.value = false
+    }
+    
+    /**
+     * Dismiss worker count dialog without submitting
+     */
+    fun dismissWorkerCountDialog() {
+        _showWorkerCountDialog.value = false
+        _workerCountSubmitState.value = WorkerCountSubmitState.Idle
+    }
+    
+    /**
+     * 🎯 SUBMIT WORKER COUNT - Called after user fills worker count form
+     * 
+     * After submission succeeds, signals UI to capture checkout photo.
+     * 
+     * @param workerCount The daily worker count data
+     */
+    fun submitWorkerCount(workerCount: com.relo.appie.domain.model.DailyWorkerCount) {
+        android.util.Log.d("CompanionVM", "📊 Submitting worker count: ${workerCount.totalWorkers} workers, ₹${workerCount.totalWageForDay}")
+        
+        viewModelScope.launch {
+            _workerCountSubmitState.value = WorkerCountSubmitState.Submitting
+            
+            dailyWorkerCountRepository.submitDailyCount(workerCount).collect { resource ->
+                when (resource) {
+                    is Resource.Success -> {
+                        android.util.Log.d("CompanionVM", "✅ Worker count saved to Firestore")
+                        _workerCountSubmitState.value = WorkerCountSubmitState.Success(workerCount)
+                        _showWorkerCountDialog.value = false
+                        
+                        // Send notification to manager about worker count
+                        sendWorkerCountNotification(workerCount)
+                    }
+                    is Resource.Error -> {
+                        android.util.Log.e("CompanionVM", "❌ Worker count submission failed: ${resource.message}")
+                        _workerCountSubmitState.value = WorkerCountSubmitState.Error(resource.message ?: "Failed to submit worker count")
+                    }
+                    is Resource.Loading -> {
+                        _workerCountSubmitState.value = WorkerCountSubmitState.Submitting
+                    }
+                }
+            }
+        }
+    }
+    
+    /**
+     * Send notification to manager about daily worker count
+     */
+    private fun sendWorkerCountNotification(workerCount: com.relo.appie.domain.model.DailyWorkerCount) {
+        viewModelScope.launch {
+            try {
+                val companion = (_profileState.value as? UiState.Success)?.data ?: return@launch
+                val contractorId = companion.contractorId
+                
+                if (contractorId.isEmpty()) {
+                    android.util.Log.w("CompanionVM", "⚠️ No contractorId - skipping worker count notification")
+                    return@launch
+                }
+                
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+                val notificationId = "worker_count_${companion.companionId}_${today}"
+                
+                val notification = hashMapOf(
+                    "type" to "WORKER_COUNT",
+                    "priority" to "normal",
+                    "title" to "Worker Count: ${workerCount.projectName}",
+                    "message" to "${companion.name} reported ${workerCount.totalWorkers} workers - Total: Rs.${workerCount.totalWageForDay.toLong()}",
+                    "read" to false,
+                    "timestamp" to com.google.firebase.Timestamp.now(),
+                    "actionPayload" to hashMapOf(
+                        "companionId" to companion.companionId,
+                        "companionName" to companion.name,
+                        "projectId" to workerCount.projectId,
+                        "projectName" to workerCount.projectName,
+                        "dateString" to workerCount.dateString,
+                        "maleWorkers" to workerCount.maleWorkerCount.toString(),
+                        "femaleWorkers" to workerCount.femaleWorkerCount.toString(),
+                        "masons" to workerCount.masonCount.toString(),
+                        "totalWorkers" to workerCount.totalWorkers.toString(),
+                        "totalWage" to workerCount.totalWageForDay.toString()
+                    )
+                )
+                
+                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users")
+                    .document(contractorId)
+                    .collection("notifications")
+                    .document(notificationId)
+                    .set(notification)
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionVM", "✅ Worker count notification sent to manager")
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionVM", "❌ Failed to send worker count notification: ${e.message}")
+                    }
+                    
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "❌ Worker count notification error: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * ═══════════════════════════════════════════════════════════════════════════════
+     * 🔔 SCALABLE MANAGER NOTIFICATION SYSTEM
+     * ═══════════════════════════════════════════════════════════════════════════════
+     * 
+     * Architecture:
+     * - Notifications stored in Firestore: users/{managerId}/notifications/{notificationId}
+     * - Each notification has: type, title, message, timestamp, read, actionPayload
+     * - Manager's app listens to this collection for real-time updates
+     * - FCM can be triggered via Cloud Functions for push notifications
+     * 
+     * Scalability:
+     * - Uses Firestore's built-in scaling (millions of concurrent users)
+     * - Notification IDs are unique per companion+date to prevent duplicates
+     * - Batch writes possible for high-volume scenarios
+     * 
+     * Modularity:
+     * - Each notification type is independent
+     * - Easy to add new notification types
+     * - ActionPayload allows deep linking in manager app
+     */
+    
+    /**
+     * Send CHECK-IN notification to manager
+     * Called when companion successfully checks in
+     */
+    private fun sendCheckInNotificationToManager(companion: Companion, checkInTime: Long) {
+        viewModelScope.launch {
+            try {
+                val contractorId = companion.contractorId
+                
+                if (contractorId.isEmpty()) {
+                    android.util.Log.w("CompanionVM", "⚠️ No contractorId - skipping check-in notification")
+                    return@launch
+                }
+                
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+                val timeString = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(checkInTime))
+                val notificationId = "checkin_${companion.companionId}_${today}"
+                
+                val notification = hashMapOf(
+                    "type" to "CHECK_IN",
+                    "priority" to "high",
+                    "title" to "Check-In: ${companion.name}",
+                    "message" to "${companion.name} checked in at $timeString",
+                    "read" to false,
+                    "timestamp" to com.google.firebase.Timestamp.now(),
+                    "actionPayload" to hashMapOf(
+                        "companionId" to companion.companionId,
+                        "companionName" to companion.name,
+                        "checkInTime" to checkInTime.toString(),
+                        "dateString" to today,
+                        "latitude" to _capturedLatitude.toString(),
+                        "longitude" to _capturedLongitude.toString()
+                    )
+                )
+                
+                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users")
+                    .document(contractorId)
+                    .collection("notifications")
+                    .document(notificationId)
+                    .set(notification)
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionVM", "✅ Check-in notification sent to manager: $contractorId")
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionVM", "❌ Failed to send check-in notification: ${e.message}")
+                    }
+                    
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "❌ Check-in notification error: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Send CHECK-OUT notification to manager
+     * Called when companion successfully checks out
+     */
+    private fun sendCheckOutNotificationToManager(companion: Companion, checkOutTime: Long, hoursWorked: Double, earnings: Double) {
+        viewModelScope.launch {
+            try {
+                val contractorId = companion.contractorId
+                
+                if (contractorId.isEmpty()) {
+                    android.util.Log.w("CompanionVM", "⚠️ No contractorId - skipping check-out notification")
+                    return@launch
+                }
+                
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+                val timeString = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(checkOutTime))
+                val notificationId = "checkout_${companion.companionId}_${today}"
+                
+                val hoursText = String.format("%.1f", hoursWorked)
+                val attendanceType = if (hoursWorked >= 6.0) "Full Day" else "Half Day"
+                
+                val notification = hashMapOf(
+                    "type" to "CHECK_OUT",
+                    "priority" to "high",
+                    "title" to "Check-Out: ${companion.name}",
+                    "message" to "${companion.name} checked out at $timeString - $attendanceType ($hoursText hrs) - Rs.${earnings.toLong()}",
+                    "read" to false,
+                    "timestamp" to com.google.firebase.Timestamp.now(),
+                    "actionPayload" to hashMapOf(
+                        "companionId" to companion.companionId,
+                        "companionName" to companion.name,
+                        "checkOutTime" to checkOutTime.toString(),
+                        "dateString" to today,
+                        "hoursWorked" to hoursText,
+                        "attendanceType" to attendanceType,
+                        "earnings" to earnings.toString()
+                    )
+                )
+                
+                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users")
+                    .document(contractorId)
+                    .collection("notifications")
+                    .document(notificationId)
+                    .set(notification)
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionVM", "✅ Check-out notification sent to manager: $contractorId")
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionVM", "❌ Failed to send check-out notification: ${e.message}")
+                    }
+                    
+            } catch (e: Exception) {
+                android.util.Log.e("CompanionVM", "❌ Check-out notification error: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Reset worker count state after checkout completes
+     */
+    fun resetCheckoutFlowState() {
+        _workerCountSubmitState.value = WorkerCountSubmitState.Idle
+        _selectedProjectId.value = null
+        _selectedProjectName.value = null
+        pendingCheckoutPhotoUri = ""
+        pendingCheckoutLatitude = 0.0
+        pendingCheckoutLongitude = 0.0
+    }
+    
+    /**
+     * Check if companion has multiple projects assigned
+     */
+    fun hasMultipleProjects(): Boolean {
+        return preRenderedProjects.value.size > 1
+    }
+    
+    /**
+     * Get today's date string for worker count form
+     */
+    fun getTodayDateString(): String {
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+    }
+
     fun checkOut() {
         // Prevent multiple simultaneous check-out calls
         if (isCheckOutInProgress) {
@@ -820,6 +1367,26 @@ class CompanionViewModel @Inject constructor(
                             .format(java.util.Date(serverTime))
                         attendancePreferences.setCheckOut(workerId, serverTime, serverDateString)
                         android.util.Log.d("CompanionVM", "💾 Saved CHECKOUT serverDateString: $serverDateString")
+                        
+                        // 📍 STOP LOCATION TRACKING AND CLEAN UP ALL DATA
+                        // Companion is no longer working - stop everything and clear data
+                        try {
+                            // 🛑 Stop listening for manager requests and clean up any active session
+                            onDemandLocationManager.stopListeningForTriggers(workerId)
+                            android.util.Log.d("CompanionVM", "🛑 Stopped listening for manager requests & cleaned up")
+                            
+                            // 🛑 Stop background location service
+                            com.relo.appie.data.location.BackgroundLocationService.stopTracking(appContext)
+                            android.util.Log.d("CompanionVM", "📍 Stopped in-memory location tracking")
+                        } catch (e: Exception) {
+                            android.util.Log.e("CompanionVM", "⚠️ Failed to stop location tracking: ${e.message}")
+                        }
+                        
+                        // 🔔 SEND CHECK-OUT NOTIFICATION TO MANAGER
+                        val durationMs = serverTime - companion.lastCheckIn
+                        val hoursWorked = durationMs / (1000.0 * 60 * 60)
+                        val earnings = if (hoursWorked >= 6.0) companion.dailyWage else companion.dailyWage / 2
+                        sendCheckOutNotificationToManager(companion, serverTime, hoursWorked, earnings)
                         
                         _capturedPhotoUri = ""
                         _capturedLatitude = 0.0
@@ -911,4 +1478,29 @@ class CompanionViewModel @Inject constructor(
         val state = _profileState.value
         return state is UiState.Success && state.data != null
     }
+}
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * WORKER COUNT SUBMIT STATE - Sealed class for worker count submission flow
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 
+ * Used to track the state of daily worker count submission during checkout.
+ * UI observes this to:
+ * - Show loading indicator during submission
+ * - Proceed to photo capture on success
+ * - Show error message on failure
+ */
+sealed class WorkerCountSubmitState {
+    /** Initial state - no submission in progress */
+    object Idle : WorkerCountSubmitState()
+    
+    /** Submission in progress - show loading indicator */
+    object Submitting : WorkerCountSubmitState()
+    
+    /** Submission successful - proceed to photo capture */
+    data class Success(val workerCount: com.relo.appie.domain.model.DailyWorkerCount) : WorkerCountSubmitState()
+    
+    /** Submission failed - show error, allow retry */
+    data class Error(val message: String) : WorkerCountSubmitState()
 }

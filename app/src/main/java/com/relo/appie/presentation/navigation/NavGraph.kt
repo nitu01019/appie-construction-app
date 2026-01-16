@@ -1,5 +1,11 @@
 package com.relo.appie.presentation.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -7,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +81,12 @@ fun NavGraph(
     val companionSessionManager = androidx.compose.runtime.remember(context) {
         com.relo.appie.data.session.CompanionSessionManager(context.applicationContext)
     }
+    
+    // Notification Cache - for manager notification center
+    val notificationCache = androidx.compose.runtime.remember(context) {
+        com.relo.appie.data.local.preferences.NotificationCachePreferences(context.applicationContext)
+    }
+    val notificationCount by notificationCache.unreadCount.collectAsState(initial = 0)
 
 
     // Start destination logic with "Last Logged In" persistence:
@@ -122,7 +135,13 @@ fun NavGraph(
     
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route // Always start with beautiful splash
+        startDestination = Screen.Splash.route, // Always start with beautiful splash
+        // 🚀 ULTRA-SMOOTH NAVIGATION - Industry-grade 60fps transitions
+        // Uses optimized 250ms animations with FastOutSlowInEasing for butter-smooth feel
+        enterTransition = { standardEnterTransition() },
+        exitTransition = { standardExitTransition() },
+        popEnterTransition = { standardPopEnterTransition() },
+        popExitTransition = { standardPopExitTransition() }
     ) {
         // Splash Screen - Beautiful animated splash with backlit logo
         composable(Screen.Splash.route) {
@@ -170,7 +189,7 @@ fun NavGraph(
             val permissionContext = LocalContext.current
             
             com.relo.appie.presentation.ui.companion.CompanionLoginScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onLoginSuccess = {
                     // Check if permissions already granted (from app startup)
                     val hasPermissions = com.relo.appie.util.PermissionManager.hasCameraPermission(permissionContext) &&
@@ -214,14 +233,14 @@ fun NavGraph(
                     // For now, navigate directly to profile setup with placeholder
                     navController.navigateSafe(Screen.WorkerProfileSetup.createRoute("placeholder"))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackSafe() }
             )
         }
         
         // Hirer Login
         composable(Screen.HirerLogin.route) {
             HirerLoginScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToRegister = { 
                     navController.navigateSafe(Screen.HirerRegister.route) 
                 },
@@ -236,7 +255,7 @@ fun NavGraph(
         // Hirer Register (Shop Owner)
         composable(Screen.HirerRegister.route) {
             HirerRegisterScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onRegisterSuccess = {
                     navController.navigate(Screen.HirerDashboard.route) {
                         popUpTo(Screen.RoleSelection.route) { inclusive = true }
@@ -258,13 +277,13 @@ fun NavGraph(
         
         composable(Screen.CreatePosting.route) {
             CreatePostingScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
         composable(Screen.MyPostings.route) {
             MyPostingsScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToDetail = { id -> navController.navigateSafe(Screen.PostingDetail.createRoute(id)) }
             )
         }
@@ -276,13 +295,13 @@ fun NavGraph(
             val postingId = backStackEntry.arguments?.getString("postingId") ?: return@composable
             PostingDetailScreen(
                 postingId = postingId,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
         composable(Screen.HirerProfile.route) {
             HirerProfileScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onLogout = { 
                     // INDUSTRY-LEVEL LOGOUT: Clear ALL sessions
                     authViewModel.signOut()
@@ -371,7 +390,7 @@ fun NavGraph(
         
         composable(Screen.ForgotPassword.route) {
             ForgotPasswordScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
@@ -397,8 +416,18 @@ fun NavGraph(
             )
         }
         
-        // Companion Home
-        composable(Screen.CompanionHome.route) {
+        // ═══════════════════════════════════════════════════════════════════
+        // 📱 COMPANION SCREENS - Ultra-smooth navigation
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Companion Home - Instant tab-style transition
+        composable(
+            route = Screen.CompanionHome.route,
+            enterTransition = { TabTransitions.enter },
+            exitTransition = { TabTransitions.exit },
+            popEnterTransition = { TabTransitions.popEnter },
+            popExitTransition = { TabTransitions.popExit }
+        ) {
             val viewModel: com.relo.appie.presentation.ui.companion.CompanionViewModel = hiltViewModel()
             
             CompanionHomeScreen(
@@ -418,7 +447,7 @@ fun NavGraph(
                     navController.navigateSafe(Screen.FindWork.route)
                 },
                 onNavigateToProfile = {
-                    navController.navigate(Screen.CompanionAppProfile.route)
+                    navController.navigateSafe(Screen.CompanionAppProfile.route)
                 },
                 onNavigateToChat = {
                     navController.navigateSafe(Screen.CompanionChatList.route)
@@ -429,24 +458,16 @@ fun NavGraph(
             )
         }
         
-        // Companion Profile View (Read Only)
+        // Companion Profile View (Read Only) - Drawer-style from left
         composable(
             route = Screen.CompanionAppProfile.route,
-            enterTransition = {
-                androidx.compose.animation.slideInHorizontally(initialOffsetX = { -it })
-            },
-            exitTransition = {
-                androidx.compose.animation.slideOutHorizontally(targetOffsetX = { -it })
-            },
-            popEnterTransition = {
-                androidx.compose.animation.slideInHorizontally(initialOffsetX = { it })
-            },
-            popExitTransition = {
-                androidx.compose.animation.slideOutHorizontally(targetOffsetX = { it })
-            }
+            enterTransition = { ProfileTransitions.enter },
+            exitTransition = { ProfileTransitions.exit },
+            popEnterTransition = { ProfileTransitions.popEnter },
+            popExitTransition = { ProfileTransitions.popExit }
         ) {
             com.relo.appie.presentation.ui.companion.CompanionProfileViewScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onLogout = {
                     // INDUSTRY-LEVEL LOGOUT: Clear ALL sessions
                     authViewModel.signOut()
@@ -459,26 +480,46 @@ fun NavGraph(
             )
         }
         
-        // Find Work (Companion)
-        composable(Screen.FindWork.route) {
+        // Find Work (Companion) - Detail transitions
+        composable(
+            route = Screen.FindWork.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             FindWorkScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
-        // Contractor Dashboard
-        composable(Screen.Dashboard.route) {
+        // ═══════════════════════════════════════════════════════════════════
+        // 🏢 MANAGER / CONTRACTOR SCREENS - Professional smooth navigation
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Contractor Dashboard - Instant tab-style (main screen)
+        composable(
+            route = Screen.Dashboard.route,
+            enterTransition = { TabTransitions.enter },
+            exitTransition = { TabTransitions.exit },
+            popEnterTransition = { TabTransitions.popEnter },
+            popExitTransition = { TabTransitions.popExit }
+        ) {
             DashboardScreen(
                 onNavigateToProjects = { navController.navigateSafe(Screen.ProjectList.route) },
                 onNavigateToCompanions = { navController.navigateSafe(Screen.CompanionList.route) },
                 onNavigateToAttendance = { navController.navigateSafe(Screen.Attendance.route) },
-                onNavigateToExpenses = { navController.navigateSafe(Screen.AddExpense.createRoute("")) },
-                onNavigateToIncome = { navController.navigateSafe(Screen.AddIncome.route) },
+                onNavigateToExpenses = { projectId -> navController.navigateSafe(Screen.AddExpense.createRoute(projectId)) },
+                onNavigateToIncome = { projectId -> navController.navigateSafe(Screen.VoiceProjectIncome.createRoute(projectId)) },
                 onNavigateToReports = { navController.navigateSafe(Screen.FinancialReport.route) },
                 onNavigateToChat = { navController.navigateSafe(Screen.GlobalChat.route) },
                 onNavigateToReminders = { navController.navigateSafe(Screen.Reminders.route) },
                 onNavigateToCompanionMap = { navController.navigateSafe(Screen.CompanionMap.route) },
+                onNavigateToWorkerSummary = { navController.navigateSafe(Screen.AllWorkerSummary.route) },
+                onNavigateToNotifications = { navController.navigateSafe(Screen.NotificationCenter.route) },
                 onNavigateToProfile = { navController.navigateSafe(Screen.Profile.route) },
+                notificationCount = notificationCount,
+                notificationCache = notificationCache,
                 onLogout = {
                     // INDUSTRY-LEVEL LOGOUT: Clear ALL sessions to prevent cross-login issues
                     authViewModel.signOut()
@@ -491,27 +532,73 @@ fun NavGraph(
             )
         }
         
-        // Profile Screen
-        composable(Screen.Profile.route) {
+        // Profile Screen - Drawer-style from left
+        composable(
+            route = Screen.Profile.route,
+            enterTransition = { ProfileTransitions.enter },
+            exitTransition = { ProfileTransitions.exit },
+            popEnterTransition = { ProfileTransitions.popEnter },
+            popExitTransition = { ProfileTransitions.popExit }
+        ) {
             ProfileScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToAccountDeletion = {
                     navController.navigateSafe(Screen.AccountDeletion.route)
                 }
             )
         }
         
-        // Voice Reminders Screen
-        composable(Screen.Reminders.route) {
+        // Voice Reminders Screen - Detail transitions
+        composable(
+            route = Screen.Reminders.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             RemindersScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
-        // Project Management
-        composable(Screen.ProjectList.route) {
+        // Notification Center - Modal style
+        composable(
+            route = Screen.NotificationCenter.route,
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) {
+            com.relo.appie.presentation.ui.notifications.NotificationCenterScreen(
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToGlobalChat = { 
+                    navController.popBackSafe()
+                    navController.navigateSafe(Screen.GlobalChat.route) 
+                },
+                onNavigateToProjectChat = { projectId, projectName ->
+                    navController.popBackSafe()
+                    // Navigate to project chat - need to find companion info
+                    navController.navigateSafe(
+                        Screen.ProjectChat.createRoute(projectId, projectName, "", "")
+                    )
+                }
+            )
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════
+        // 📋 PROJECT MANAGEMENT - Smooth detail transitions
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Project List
+        composable(
+            route = Screen.ProjectList.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             ProjectListScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToAdd = { navController.navigateSafe(Screen.AddProject.route) },
                 onNavigateToDetail = { projectId ->
                     navController.navigateSafe(Screen.ProjectDetail.createRoute(projectId))
@@ -520,118 +607,202 @@ fun NavGraph(
             )
         }
         
+        // Project Detail
         composable(
             route = Screen.ProjectDetail.route,
-            arguments = listOf(navArgument("projectId") { type = NavType.StringType })
+            arguments = listOf(navArgument("projectId") { type = NavType.StringType }),
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             ProjectDetailScreen(
                 projectId = projectId,
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToAddExpense = { navController.navigate(Screen.AddExpense.createRoute(projectId)) },
-                onNavigateToVoiceExpense = { navController.navigate(Screen.VoiceExpense.createRoute(projectId)) },
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToAddExpense = { navController.navigateSafe(Screen.AddExpense.createRoute(projectId)) },
+                onNavigateToVoiceExpense = { navController.navigateSafe(Screen.VoiceExpense.createRoute(projectId)) },
+                onNavigateToAddIncome = { navController.navigateSafe(Screen.VoiceProjectIncome.createRoute(projectId)) },
                 onNavigateToProjectChat = { projId, projName, compId, compName ->
-                    navController.navigate(Screen.ProjectChat.createRoute(projId, projName, compId, compName))
+                    navController.navigateSafe(Screen.ProjectChat.createRoute(projId, projName, compId, compName))
+                },
+                onNavigateToWorkerCountSummary = { projId, projName ->
+                    navController.navigateSafe(Screen.WorkerCountSummary.createRoute(projId, projName))
                 }
             )
         }
         
-        composable(Screen.AddProject.route) {
+        // Voice Project Income - Cash received from client for specific project
+        composable(
+            route = Screen.VoiceProjectIncome.route,
+            arguments = listOf(navArgument("projectId") { type = NavType.StringType }),
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) { backStackEntry ->
+            val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
+            com.relo.appie.presentation.ui.income.VoiceProjectIncomeScreen(
+                projectId = projectId,
+                onNavigateBack = { navController.popBackSafe() }
+            )
+        }
+        
+        // Add Project - Modal style
+        composable(
+            route = Screen.AddProject.route,
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) {
             AddProjectScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onProjectCreated = { 
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 }
             )
         }
         
         // Voice-Assisted Project Creation (Enhanced - Single-line + Step-by-step)
-        composable(Screen.VoiceProject.route) {
+        composable(
+            route = Screen.VoiceProject.route,
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) {
             com.relo.appie.presentation.ui.voice.EnhancedVoiceProjectScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onProjectCreated = { 
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 }
             )
         }
         
-        // Companion Management
-        composable(Screen.CompanionList.route) {
+        // ═══════════════════════════════════════════════════════════════════
+        // 👷 COMPANION MANAGEMENT - Smooth detail transitions
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Companion List
+        composable(
+            route = Screen.CompanionList.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             WorkerListScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToAdd = { navController.navigate(Screen.AddCompanion.route) },
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToAdd = { navController.navigateSafe(Screen.AddCompanion.route) },
                 onNavigateToDetail = { companionId ->
-                    navController.navigate(Screen.CompanionDetail.createRoute(companionId))
+                    navController.navigateSafe(Screen.CompanionDetail.createRoute(companionId))
                 }
             )
         }
         
+        // Companion Detail
         composable(
             route = Screen.CompanionDetail.route,
-            arguments = listOf(navArgument("companionId") { type = NavType.StringType })
+            arguments = listOf(navArgument("companionId") { type = NavType.StringType }),
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
         ) { backStackEntry ->
             val companionId = backStackEntry.arguments?.getString("companionId") ?: ""
             com.relo.appie.presentation.ui.worker.CompanionDetailScreen(
                 companionId = companionId,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
-        composable(Screen.AddCompanion.route) {
+        // Add Companion - Modal style
+        composable(
+            route = Screen.AddCompanion.route,
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) {
             AddWorkerScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onCompanionCreated = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onCompanionCreated = { navController.popBackSafe() }
             )
         }
         
         // Online Attendance Dashboard (replaces manual AttendanceScreen)
-        composable(Screen.Attendance.route) {
+        composable(
+            route = Screen.Attendance.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             com.relo.appie.presentation.ui.attendance.OnlineAttendanceDashboard(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onCompanionClick = { companionId ->
-                    navController.navigate(Screen.CompanionDetail.createRoute(companionId))
+                    navController.navigateSafe(Screen.CompanionDetail.createRoute(companionId))
                 }
             )
         }
         
-        // Expenses
+        // ═══════════════════════════════════════════════════════════════════
+        // 💰 EXPENSES & INCOME - Modal style for forms
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Add Expense
         composable(
             route = Screen.AddExpense.route,
             arguments = listOf(navArgument("projectId") { 
                 type = NavType.StringType 
                 defaultValue = ""
                 nullable = true
-            })
+            }),
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             
             AddExpenseScreen(
                 projectId = projectId,
-                onNavigateBack = { navController.popBackStack() },
-                onExpenseCreated = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onExpenseCreated = { navController.popBackSafe() }
             )
         }
         
-        // Income
-        composable(Screen.AddIncome.route) {
+        // Add Income
+        composable(
+            route = Screen.AddIncome.route,
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) {
             AddIncomeScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onIncomeCreated = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onIncomeCreated = { navController.popBackSafe() }
             )
         }
         
-        // Voice-Assisted Expense Recording (NEW - Enhanced Voice Input)
+        // Voice-Assisted Expense Recording (Enhanced Voice Input)
         composable(
             route = Screen.VoiceExpense.route,
             arguments = listOf(navArgument("projectId") { 
                 type = NavType.StringType
                 defaultValue = ""
-            })
+            }),
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             com.relo.appie.presentation.ui.expense.VoiceExpenseScreen(
                 projectId = projectId,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
@@ -641,29 +812,48 @@ fun NavGraph(
             arguments = listOf(navArgument("projectId") { 
                 type = NavType.StringType
                 defaultValue = ""
-            })
+            }),
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             com.relo.appie.presentation.ui.voice.VoiceIncomeScreen(
                 projectId = projectId,
-                onNavigateBack = { navController.popBackStack() },
-                onIncomeCreated = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onIncomeCreated = { navController.popBackSafe() }
             )
         }
         
-        // Reports
-        composable(Screen.FinancialReport.route) {
+        // Reports - Detail transitions
+        composable(
+            route = Screen.FinancialReport.route,
+            enterTransition = { DetailTransitions.enter },
+            exitTransition = { DetailTransitions.exit },
+            popEnterTransition = { DetailTransitions.popEnter },
+            popExitTransition = { DetailTransitions.popExit }
+        ) {
             ProjectReportsScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
-        // Chat / Messaging
-        composable(Screen.Chat.route) {
+        // ═══════════════════════════════════════════════════════════════════
+        // 💬 CHAT / MESSAGING - WhatsApp-style smooth transitions
+        // ═══════════════════════════════════════════════════════════════════
+        
+        composable(
+            route = Screen.Chat.route,
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
+        ) {
             com.relo.appie.presentation.ui.chat.ChatListScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToChat = { chatId, name ->
-                    navController.navigate(Screen.ChatDetail.createRoute(chatId, name, "contractor"))
+                    navController.navigateSafe(Screen.ChatDetail.createRoute(chatId, name, "contractor"))
                 }
             )
         }
@@ -674,21 +864,34 @@ fun NavGraph(
                 navArgument("chatId") { type = NavType.StringType },
                 navArgument("companionName") { type = NavType.StringType },
                 navArgument("userRole") { type = NavType.StringType }
-            )
+            ),
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
         ) {
             com.relo.appie.presentation.ui.chat.ChatScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() }
             )
         }
         
-        // Global Chat (Broadcast to all companions)
-        composable(Screen.GlobalChat.route) {
+        // Global Chat (Broadcast to all companions) - Smooth chat transitions
+        composable(
+            route = Screen.GlobalChat.route,
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
+        ) {
             com.relo.appie.presentation.ui.chat.GlobalChatScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToChatTheme = {
+                    navController.navigateSafe(Screen.ChatTheme.createRoute(null))
+                }
             )
         }
         
-        // Project-Specific Chat
+        // Project-Specific Chat - Smooth chat transitions
         composable(
             route = Screen.ProjectChat.route,
             arguments = listOf(
@@ -696,7 +899,11 @@ fun NavGraph(
                 navArgument("projectName") { type = NavType.StringType },
                 navArgument("companionId") { type = NavType.StringType },
                 navArgument("companionName") { type = NavType.StringType }
-            )
+            ),
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             val projectName = backStackEntry.arguments?.getString("projectName") ?: ""
@@ -708,14 +915,50 @@ fun NavGraph(
                 projectName = projectName,
                 companionId = companionId,
                 companionName = companionName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToChatTheme = { chatId ->
+                    navController.navigateSafe(Screen.ChatTheme.createRoute(chatId))
+                }
             )
         }
         
+        // Chat Theme Selection Screen - Modal style transition
+        composable(
+            route = Screen.ChatTheme.route,
+            arguments = listOf(
+                navArgument("chatId") { 
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            ),
+            enterTransition = { ModalTransitions.enter },
+            exitTransition = { ModalTransitions.exit },
+            popEnterTransition = { ModalTransitions.popEnter },
+            popExitTransition = { ModalTransitions.popExit }
+        ) { backStackEntry ->
+            val chatId = backStackEntry.arguments?.getString("chatId")
+            
+            com.relo.appie.presentation.ui.chat.ChatThemeScreen(
+                chatId = chatId,
+                onNavigateBack = { navController.popBackSafe() }
+            )
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════
+        // 📱 COMPANION CHAT SCREENS - Ultra-smooth WhatsApp-style
+        // ═══════════════════════════════════════════════════════════════════
+        
         // Companion Chat List (WhatsApp-style)
-        composable(Screen.CompanionChatList.route) {
+        composable(
+            route = Screen.CompanionChatList.route,
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
+        ) {
             com.relo.appie.presentation.ui.companion.CompanionChatListScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onNavigateToGlobalChat = {
                     navController.navigateSafe(Screen.CompanionGlobalChat.route)
                 },
@@ -727,20 +970,17 @@ fun NavGraph(
             )
         }
         
-        // Companion Global Chat
-        composable(Screen.CompanionGlobalChat.route) {
-            com.relo.appie.presentation.ui.companion.CompanionGlobalChatScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-        
-        // Companion Project Chat
+        // Companion Project Chat - Smooth transitions
         composable(
             route = Screen.CompanionProjectChat.route,
             arguments = listOf(
                 navArgument("projectId") { type = NavType.StringType },
                 navArgument("projectName") { type = NavType.StringType }
-            )
+            ),
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
         ) { backStackEntry ->
             val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
             val projectName = backStackEntry.arguments?.getString("projectName") ?: ""
@@ -748,7 +988,171 @@ fun NavGraph(
             com.relo.appie.presentation.ui.companion.CompanionProjectChatScreen(
                 projectId = projectId,
                 projectName = projectName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToChatTheme = { chatId ->
+                    navController.navigateSafe(Screen.ChatTheme.createRoute(chatId))
+                },
+                onForwardMessages = { messages ->
+                    // Store messages in savedStateHandle for forward screen
+                    navController.currentBackStackEntry?.savedStateHandle?.set("forward_messages", messages)
+                    navController.navigateSafe(Screen.ForwardMessages.createRoute("project", projectId))
+                }
+            )
+        }
+        
+        // Companion Global Chat with forwarding support - Smooth transitions
+        composable(
+            route = Screen.CompanionGlobalChat.route,
+            enterTransition = { ChatTransitions.enter },
+            exitTransition = { ChatTransitions.exit },
+            popEnterTransition = { ChatTransitions.popEnter },
+            popExitTransition = { ChatTransitions.popExit }
+        ) {
+            val managerId = companionSessionManager.getContractorId() ?: ""
+            
+            com.relo.appie.presentation.ui.companion.CompanionGlobalChatScreen(
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToChatTheme = {
+                    navController.navigateSafe(Screen.ChatTheme.createRoute(null))
+                },
+                onForwardMessages = { messages ->
+                    // Store messages in savedStateHandle for forward screen
+                    navController.currentBackStackEntry?.savedStateHandle?.set("forward_messages", messages)
+                    navController.navigateSafe(Screen.ForwardMessages.createRoute("global", managerId))
+                }
+            )
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════
+        // MESSAGE FORWARDING & STARRED MESSAGES
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Forward Messages Screen - Select target chats
+        composable(
+            route = Screen.ForwardMessages.route,
+            arguments = listOf(
+                navArgument("sourceType") { type = NavType.StringType },
+                navArgument("sourceId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val sourceType = backStackEntry.arguments?.getString("sourceType") ?: "global"
+            val sourceId = backStackEntry.arguments?.getString("sourceId") ?: ""
+            
+            // Get messages from previous screen's savedStateHandle
+            val messagesToForward = navController.previousBackStackEntry
+                ?.savedStateHandle
+                ?.get<List<com.relo.appie.domain.model.Message>>("forward_messages")
+                ?: emptyList()
+            
+            // Get companion data for sender info
+            val companionId = companionSessionManager.getWorkerId() ?: ""
+            val companionName = companionSessionManager.getWorkerName() ?: "Companion"
+            val managerId = companionSessionManager.getContractorId() ?: ""
+            
+            // Build chat folders list from uiState
+            val chatListViewModel: com.relo.appie.presentation.ui.companion.CompanionChatListViewModel = hiltViewModel()
+            val uiState by chatListViewModel.uiState.collectAsState()
+            
+            // Create ChatFolder list from UI state
+            val chatFolders = remember(uiState) {
+                val folders = mutableListOf<com.relo.appie.domain.model.ChatFolder>()
+                // Add Global Chat
+                folders.add(com.relo.appie.domain.model.ChatFolder(
+                    id = managerId,
+                    name = "Global Chat",
+                    type = com.relo.appie.domain.model.ChatFolderType.GLOBAL,
+                    unreadCount = uiState.globalChatUnreadCount,
+                    lastMessage = uiState.globalChatLastMessage ?: ""
+                ))
+                // Add Project Chats
+                uiState.projectChats.forEach { project ->
+                    folders.add(com.relo.appie.domain.model.ChatFolder(
+                        id = project.projectId,
+                        name = project.projectName,
+                        type = com.relo.appie.domain.model.ChatFolderType.PROJECT,
+                        unreadCount = project.unreadCount,
+                        lastMessage = project.lastMessage ?: ""
+                    ))
+                }
+                folders.toList()
+            }
+            
+            com.relo.appie.presentation.ui.chat.ForwardTargetSelectionScreen(
+                messagesToForward = messagesToForward,
+                availableChats = chatFolders,
+                currentChatId = sourceId,
+                managerId = managerId,
+                senderId = companionId,
+                senderName = companionName,
+                senderRole = com.relo.appie.domain.model.SenderRole.COMPANION,
+                onForwardComplete = { successCount, failCount ->
+                    // Navigate back to chat after forwarding
+                    navController.popBackSafe()
+                },
+                onNavigateBack = { navController.popBackSafe() }
+            )
+        }
+        
+        // Starred Messages Screen
+        composable(Screen.StarredMessages.route) {
+            val companionId = companionSessionManager.getWorkerId() ?: ""
+            
+            com.relo.appie.presentation.ui.chat.StarredMessagesScreen(
+                userId = companionId,
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToMessage = { chatType, chatId, messageId ->
+                    // Navigate to the appropriate chat
+                    when (chatType) {
+                        com.relo.appie.domain.model.ChatFolderType.GLOBAL -> {
+                            navController.navigateSafe(Screen.CompanionGlobalChat.route)
+                        }
+                        com.relo.appie.domain.model.ChatFolderType.PROJECT -> {
+                            // Need project name - can get from chat folders or just use ID
+                            navController.navigateSafe(
+                                Screen.CompanionProjectChat.createRoute(chatId, "Project")
+                            )
+                        }
+                    }
+                }
+            )
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════
+        // MANAGER DASHBOARD - Worker Count Summary
+        // ═══════════════════════════════════════════════════════════════════
+        
+        // Worker Count Summary Screen - Manager view of daily/monthly worker counts
+        composable(
+            route = Screen.WorkerCountSummary.route,
+            arguments = listOf(
+                navArgument("projectId") { type = NavType.StringType },
+                navArgument("projectName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
+            val projectName = try {
+                java.net.URLDecoder.decode(
+                    backStackEntry.arguments?.getString("projectName") ?: "Project",
+                    "UTF-8"
+                )
+            } catch (e: Exception) {
+                backStackEntry.arguments?.getString("projectName") ?: "Project"
+            }
+            
+            com.relo.appie.presentation.ui.manager.WorkerCountSummaryScreen(
+                projectId = projectId,
+                projectName = projectName,
+                onNavigateBack = { navController.popBackSafe() }
+            )
+        }
+        
+        // All Projects Worker Summary - Dashboard level view
+        composable(Screen.AllWorkerSummary.route) {
+            com.relo.appie.presentation.ui.manager.AllWorkerSummaryScreen(
+                onNavigateBack = { navController.popBackSafe() },
+                onNavigateToProject = { projectId, projectName ->
+                    navController.navigateSafe(Screen.WorkerCountSummary.createRoute(projectId, projectName))
+                }
             )
         }
         
@@ -759,7 +1163,7 @@ fun NavGraph(
         // Find Worker (For Hirer)
         composable(Screen.FindWorker.route) {
             FindWorkerScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackSafe() },
                 onWorkerClick = { worker ->
                     navController.navigateSafe(Screen.WorkerDetail.createRoute(worker.workerId))
                 }
@@ -784,7 +1188,7 @@ fun NavGraph(
                 is UiState.Success -> {
                     WorkerDetailScreen(
                         worker = state.data,
-                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateBack = { navController.popBackSafe() },
                         onRequestWork = { worker ->
                             // TODO: Show work request dialog
                             android.widget.Toast.makeText(
@@ -822,7 +1226,7 @@ fun NavGraph(
                         popUpTo(Screen.RoleSelection.route) { inclusive = false }
                     }
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackSafe() }
             )
         }
         
@@ -864,7 +1268,7 @@ fun NavGraph(
                         }
                     }
                 },
-                onBack = { navController.popBackStack() },
+                onBack = { navController.popBackSafe() },
                 onCreateProfile = {
                     // Navigate to Find Work flow to create profile
                     navController.navigate(Screen.FindWorkOptions.route)
@@ -898,7 +1302,7 @@ fun NavGraph(
                         // Coming from dashboard - just go back to dashboard with new language
                         // Signal dashboard to refresh
                         navController.previousBackStackEntry?.savedStateHandle?.set("language_changed", true)
-                        navController.popBackStack()
+                        navController.popBackSafe()
                     } else {
                         // First time - go through full onboarding
                         navController.navigate(Screen.WorkerOnboarding.createRoute(workerId)) {
@@ -906,7 +1310,7 @@ fun NavGraph(
                         }
                     }
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackSafe() }
             )
         }
         
@@ -945,7 +1349,7 @@ fun NavGraph(
                     navController.navigate(Screen.WorkerSelfieCapture.createRoute(workerId))
                 },
                 onBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 },
                 onChangeCity = {
                     // TODO: Open city picker
@@ -969,7 +1373,7 @@ fun NavGraph(
                     }
                 },
                 onBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 }
             )
         }
@@ -1017,7 +1421,45 @@ fun NavGraph(
         composable(route = Screen.CompanionMap.route) {
             com.relo.appie.presentation.ui.location.CompanionMapScreen(
                 onNavigateBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
+                },
+                onTrackWorkerLocation = { workerId, workerName ->
+                    // Navigate to On-Demand tracking screen (3 min session, auto-close)
+                    navController.navigateSafe(
+                        Screen.OnDemandWorkerTracking.createRoute(workerId, workerName)
+                    )
+                }
+            )
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════════
+        // ON-DEMAND WORKER TRACKING (3-minute session, auto-close)
+        // ═══════════════════════════════════════════════════════════════════════
+        
+        /**
+         * On-Demand Worker Tracking Screen
+         * - Tracks specific worker for max 3 minutes
+         * - Fetches fresh GPS every 30 seconds
+         * - AUTO-CLOSES when timeout reached
+         * - NO unlimited tracking!
+         */
+        composable(
+            route = Screen.OnDemandWorkerTracking.route,
+            arguments = listOf(
+                navArgument("workerId") { type = NavType.StringType },
+                navArgument("workerName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val workerId = backStackEntry.arguments?.getString("workerId") ?: ""
+            val workerName = java.net.URLDecoder.decode(
+                backStackEntry.arguments?.getString("workerName") ?: "",
+                "UTF-8"
+            )
+            com.relo.appie.presentation.ui.location.OnDemandWorkerTrackingScreen(
+                workerId = workerId,
+                workerName = workerName,
+                onNavigateBack = {
+                    navController.popBackSafe()
                 }
             )
         }
@@ -1030,7 +1472,7 @@ fun NavGraph(
         composable(route = Screen.PrivacyPolicy.route) {
             com.relo.appie.presentation.ui.compliance.PrivacyPolicyScreen(
                 onNavigateBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 }
             )
         }
@@ -1039,13 +1481,13 @@ fun NavGraph(
         composable(route = Screen.BackgroundLocationPermission.route) {
             com.relo.appie.presentation.ui.compliance.BackgroundLocationScreen(
                 onPermissionGranted = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 },
                 onSkip = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 },
                 onNavigateBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 }
             )
         }
@@ -1054,7 +1496,7 @@ fun NavGraph(
         composable(route = Screen.AccountDeletion.route) {
             com.relo.appie.presentation.ui.compliance.AccountDeletionScreen(
                 onNavigateBack = {
-                    navController.popBackStack()
+                    navController.popBackSafe()
                 },
                 onAccountDeleted = {
                     // Clear all sessions and navigate to role selection

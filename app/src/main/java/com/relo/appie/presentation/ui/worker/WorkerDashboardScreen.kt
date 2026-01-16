@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -89,16 +90,16 @@ fun WorkerDashboardScreen(
         viewModel.initialize(workerId)
     }
     
-    // Collect states
-    val workerProfile by viewModel.workerProfile.collectAsState()
-    val isOnline by viewModel.isOnline.collectAsState()
-    val currentLocation by viewModel.currentLocation.collectAsState()
-    val incomingRequest by viewModel.incomingRequest.collectAsState()
-    val requestCountdown by viewModel.requestCountdown.collectAsState()
-    val activeBooking by viewModel.activeBooking.collectAsState()
-    val earnings by viewModel.earnings.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val error by viewModel.error.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection - pauses when screen not visible
+    val workerProfile by viewModel.workerProfile.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
+    val incomingRequest by viewModel.incomingRequest.collectAsStateWithLifecycle()
+    val requestCountdown by viewModel.requestCountdown.collectAsStateWithLifecycle()
+    val activeBooking by viewModel.activeBooking.collectAsStateWithLifecycle()
+    val earnings by viewModel.earnings.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
     
     // Location permission
     val locationPermission = rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)

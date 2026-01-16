@@ -13,14 +13,7 @@ import com.relo.appie.domain.model.DashboardData
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.domain.model.Worker
-import com.relo.appie.domain.model.ProjectStatus
-import com.relo.appie.domain.model.WorkerStatus
-import com.relo.appie.domain.repository.DashboardRepository
-import com.relo.appie.domain.repository.ExpenseRepository
-import com.relo.appie.domain.repository.ProjectRepository
-import com.relo.appie.domain.repository.WorkerRepository
 import com.relo.appie.util.Resource
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -52,10 +45,6 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    private val dashboardRepository: DashboardRepository,
-    private val projectRepository: ProjectRepository,
-    private val workerRepository: WorkerRepository,
-    private val expenseRepository: ExpenseRepository,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val globalUserProfileStore: GlobalUserProfileStore,
@@ -70,6 +59,10 @@ class DashboardViewModel @Inject constructor(
     
     private val _companionsState = MutableStateFlow<UiState<List<Worker>>>(UiState.Loading)
     val companionsState: StateFlow<UiState<List<Worker>>> = _companionsState.asStateFlow()
+    
+    // 📋 Projects state for expense/income project selection
+    private val _projectsState = MutableStateFlow<UiState<List<com.relo.appie.domain.model.Project>>>(UiState.Loading)
+    val projectsState: StateFlow<UiState<List<com.relo.appie.domain.model.Project>>> = _projectsState.asStateFlow()
     
     // Expose global user profile for reactive UI updates
     val userProfile: StateFlow<UserProfile?> = globalUserProfileStore.userProfile
@@ -119,29 +112,38 @@ class DashboardViewModel @Inject constructor(
     }
     
     /**
-     * Load dashboard data - now uses cache-first pattern
+     * Load dashboard data - uses CACHE-ONLY pattern for performance
+     * 
+     * OPTIMIZATION: No real-time Firestore listeners here!
+     * - Cache provides instant data from ManagerDataCache
+     * - Background refresh happens automatically (every 30s if stale)
+     * - Pull-to-refresh triggers forceRefreshAll() for manual updates
+     * 
+     * This eliminates repeated database fetches that were causing slowness.
      */
     private fun loadDashboard() {
         val userId = auth.currentUser?.uid ?: return
         
-        // OPTIMIZATION: Observe pre-rendered dashboard from cache
-        // This fires instantly with cached data, then updates when fresh data arrives
+        // OPTIMIZATION: Observe pre-rendered dashboard from cache ONLY
+        // This fires instantly with cached data, then updates when cache refreshes
         viewModelScope.launch {
             managerDataCache.preRenderedDashboard.collect { preRendered ->
                 if (preRendered.isLoaded) {
                     val dashboardData = DashboardData(
                         totalProjects = preRendered.totalProjects,
                         runningProjects = preRendered.runningProjects,
+                        completedProjects = preRendered.completedProjects,
                         totalWorkers = preRendered.totalWorkers,
                         activeWorkers = preRendered.activeWorkers,
                         totalExpenses = preRendered.totalExpenses
                     )
                     _dashboardState.value = UiState.Success(dashboardData)
+                    android.util.Log.d("DashboardVM", "📊 Dashboard updated from cache - Projects: ${preRendered.totalProjects}, Workers: ${preRendered.totalWorkers}")
                 }
             }
         }
         
-        // OPTIMIZATION: Observe pre-rendered workers for carousel
+        // OPTIMIZATION: Observe pre-rendered workers for carousel from cache ONLY
         viewModelScope.launch {
             managerDataCache.preRenderedWorkers.collect { workers ->
                 _companionsState.value = if (workers.isEmpty()) {
@@ -152,32 +154,13 @@ class DashboardViewModel @Inject constructor(
             }
         }
         
-        // FALLBACK: Also listen to real-time updates for live sync
-        // This ensures we catch changes made by other users/devices
-        viewModelScope.launch {
-            combine(
-                dashboardRepository.getDashboardData(userId),
-                projectRepository.getAllProjects(userId),
-                workerRepository.getAllWorkers(userId),
-                expenseRepository.getTotalExpenses(userId)
-            ) { dashboardRes, projectsRes, workersRes, expensesRes ->
-                val dashboardData = (dashboardRes as? Resource.Success)?.data ?: DashboardData()
-                val projects = (projectsRes as? Resource.Success)?.data ?: emptyList()
-                val workers = (workersRes as? Resource.Success)?.data ?: emptyList()
-                val totalExpenses = (expensesRes as? Resource.Success)?.data ?: 0.0
-                
-                // Override static counts with real-time list sizes (AJAX/Live Sync)
-                dashboardData.copy(
-                    totalProjects = projects.size,
-                    runningProjects = projects.count { it.status == ProjectStatus.ONGOING },
-                    totalWorkers = workers.size,
-                    activeWorkers = workers.count { it.status == WorkerStatus.ACTIVE },
-                    totalExpenses = totalExpenses
-                )
-            }.collect { updatedData ->
-                _dashboardState.value = UiState.Success(updatedData)
-            }
-        }
+        // NOTE: Removed the real-time Firestore combine() listener
+        // It was causing repeated database fetches every time any data changed
+        // Now we rely solely on ManagerDataCache which:
+        // 1. Loads from Firestore cache first (instant)
+        // 2. Refreshes from network in background
+        // 3. Has TTL-based cache invalidation (2-5 minutes)
+        // 4. Can be force-refreshed via pull-to-refresh
     }
     
     /**
@@ -227,6 +210,32 @@ class DashboardViewModel @Inject constructor(
         // OPTIMIZATION: Force refresh through cache - handles everything
         managerDataCache.forceRefreshAll()
         loadUserProfile()
+    }
+    
+    /**
+     * 📋 Load projects for expense/income selection dialog
+     */
+    fun loadProjects() {
+        viewModelScope.launch {
+            _projectsState.value = UiState.Loading
+            try {
+                val userId = auth.currentUser?.uid ?: return@launch
+                firestore.collection("projects")
+                    .whereEqualTo("managerId", userId)
+                    .get()
+                    .addOnSuccessListener { snapshot ->
+                        val projects = snapshot.documents.mapNotNull { doc ->
+                            doc.toObject(com.relo.appie.domain.model.Project::class.java)
+                        }
+                        _projectsState.value = UiState.Success(projects)
+                    }
+                    .addOnFailureListener { e ->
+                        _projectsState.value = UiState.Error(e.message ?: "Failed to load projects")
+                    }
+            } catch (e: Exception) {
+                _projectsState.value = UiState.Error(e.message ?: "Failed to load projects")
+            }
+        }
     }
     
     /**

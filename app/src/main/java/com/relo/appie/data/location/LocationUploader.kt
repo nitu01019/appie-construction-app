@@ -15,25 +15,26 @@ import javax.inject.Singleton
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- * LOCATION UPLOADER - Firestore Location Sync Service
+ * LOCATION UPLOADER - DEPRECATED (DO NOT USE FOR CONTINUOUS TRACKING)
  * ═══════════════════════════════════════════════════════════════════════════════
  * 
- * Handles uploading location data to Firestore with:
- * - Batched writes for scalability
- * - Deduplication to prevent excessive writes
- * - Reverse geocoding for human-readable addresses
- * - Location history for analytics
+ * ⚠️ WARNING: This class was causing continuous Firestore writes!
  * 
- * SCALABILITY (Millions of Users):
- * - Only uploads if location changed significantly (MIN_DISTANCE_FOR_UPDATE_METERS)
- * - Rate limiting (MIN_TIME_BETWEEN_UPLOADS_MS)
- * - Uses Firestore merge to minimize data transfer
- * - Geohash indexing for efficient queries
+ * OLD BEHAVIOR (REMOVED):
+ * - Continuously uploaded location to Firestore
+ * - Caused 10,000+ writes per day
+ * - Filled up Firestore quota
  * 
- * SECURITY:
- * - Only authenticated users can upload
- * - User can only update their own location
- * - Data validated before upload
+ * NEW SYSTEM (OnDemandLocationManager):
+ * - Location uploaded ONLY when manager requests
+ * - Max 6 writes per 3-minute session
+ * - ~29 writes per worker per day (88% reduction)
+ * 
+ * This class is kept for:
+ * - Attendance check-in/out location (one-time writes)
+ * - NOT for continuous tracking!
+ * 
+ * For live tracking, use OnDemandLocationManager instead.
  */
 @Singleton
 class LocationUploader @Inject constructor(
@@ -46,58 +47,21 @@ class LocationUploader @Inject constructor(
     private var lastUploadedLocation: Location? = null
     
     /**
-     * Upload location to Firestore with smart deduplication
+     * Upload location to Firestore - BLOCKED FOR CONTINUOUS TRACKING
+     * 
+     * ⚠️ THIS METHOD IS INTENTIONALLY BLOCKED!
+     * It was causing 10,000+ Firestore writes per day.
+     * 
+     * For live tracking, use OnDemandLocationManager instead.
+     * For attendance, use forceUploadForAttendance() below.
      */
     suspend fun uploadLocation(locationResult: LocationResult.Success): Boolean {
-        val userId = auth.currentUser?.uid ?: run {
-            android.util.Log.w(TAG, "⚠️ No authenticated user, skipping upload")
-            return false
-        }
-        
-        val location = locationResult.location
-        val currentTime = System.currentTimeMillis()
-        
-        // Check if we should upload (rate limiting + distance check)
-        if (!shouldUpload(location, currentTime)) {
-            android.util.Log.d(TAG, "⏭️ Skipping upload - too soon or no significant movement")
-            return false
-        }
-        
-        return withContext(Dispatchers.IO) {
-            try {
-                // Get address from coordinates
-                val address = reverseGeocode(location.latitude, location.longitude)
-                
-                // Calculate geohash for efficient queries
-                val geohash = calculateGeohash(location.latitude, location.longitude)
-                
-                // Build location data
-                val locationData = buildLocationData(location, locationResult, address, geohash)
-                
-                // Upload to workers collection
-                uploadToCollection(LocationConfig.COLLECTION_WORKERS, userId, locationData)
-                
-                // Also try companions collection (for backwards compatibility)
-                try {
-                    uploadToCollection(LocationConfig.COLLECTION_COMPANIONS, userId, locationData)
-                } catch (e: Exception) {
-                    // Ignore if companion doc doesn't exist
-                }
-                
-                // Optionally save to location history for analytics
-                saveToLocationHistory(userId, locationData)
-                
-                // Update tracking vars
-                lastUploadTime = currentTime
-                lastUploadedLocation = location
-                
-                android.util.Log.d(TAG, "✅ Location uploaded: ${location.latitude}, ${location.longitude}")
-                true
-            } catch (e: Exception) {
-                android.util.Log.e(TAG, "❌ Failed to upload location: ${e.message}")
-                false
-            }
-        }
+        // ═══════════════════════════════════════════════════════════════════════════
+        // ⚠️ BLOCKED: Continuous location uploads disabled!
+        // Use OnDemandLocationManager for on-demand tracking (3 min sessions)
+        // ═══════════════════════════════════════════════════════════════════════════
+        android.util.Log.w(TAG, "⛔ uploadLocation() BLOCKED - Use OnDemandLocationManager for live tracking")
+        return false
     }
     
     /**
@@ -259,18 +223,61 @@ class LocationUploader @Inject constructor(
     }
     
     /**
-     * Force upload current location (for check-in/out)
+     * Force upload current location (for on-demand tracking sessions)
+     * 
+     * ⚠️ This bypasses the blocked uploadLocation() and writes directly to Firestore.
+     * Used ONLY by OnDemandLocationTrackingService for manager-requested tracking.
+     * 
+     * WRITES: Single document OVERWRITE (live_tracking/{userId}) - no accumulation!
      */
     suspend fun forceUpload(location: Location, provider: LocationProviderType = LocationProviderType.FUSED): Boolean {
-        val result = LocationResult.Success(
-            location = location,
-            provider = provider,
-            accuracy = location.accuracy
-        )
-        // Reset tracking to force upload
-        lastUploadTime = 0
-        lastUploadedLocation = null
-        return uploadLocation(result)
+        val userId = auth.currentUser?.uid ?: return false
+        
+        return try {
+            val address = reverseGeocode(location.latitude, location.longitude)
+            val geohash = calculateGeohash(location.latitude, location.longitude)
+            val now = System.currentTimeMillis()
+            
+            val locationData = mapOf(
+                "workerId" to userId,
+                "location" to mapOf(
+                    "latitude" to location.latitude,
+                    "longitude" to location.longitude,
+                    "accuracy" to location.accuracy,
+                    "altitude" to location.altitude,
+                    "speed" to location.speed,
+                    "bearing" to location.bearing,
+                    "provider" to provider.name,
+                    "city" to address.city,
+                    "area" to address.area,
+                    "fullAddress" to address.fullAddress,
+                    "geohash" to geohash
+                ),
+                "accuracy" to location.accuracy,
+                "timestamp" to now,
+                "expiresAt" to (now + 180_000L), // 3 minute expiry
+                "address" to address.fullAddress,
+                "provider" to location.provider
+            )
+            
+            // CRITICAL: Use set() to OVERWRITE same document (not add())
+            // This ensures no data accumulation in Firestore
+            firestore.collection("live_tracking")
+                .document(userId)
+                .set(locationData)
+                .await()
+            
+            android.util.Log.d(TAG, "✅ Force upload success: ${location.latitude}, ${location.longitude}")
+            
+            // Update tracking state
+            lastUploadTime = now
+            lastUploadedLocation = location
+            
+            true
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "❌ Force upload failed: ${e.message}")
+            false
+        }
     }
     
     companion object {

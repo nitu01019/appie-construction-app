@@ -4,19 +4,31 @@ import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
@@ -27,6 +39,11 @@ import com.relo.appie.domain.model.IdProofType
 import com.relo.appie.domain.model.PaymentType
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.WorkerSpecialization
+import java.util.Locale
+import com.relo.appie.presentation.components.VoiceTextField
+import com.relo.appie.presentation.components.VoiceAmountField
+import com.relo.appie.presentation.components.VoicePhoneField
+import com.relo.appie.presentation.components.VoiceDescriptionField
 
 /**
  * AddWorkerScreen - Add new worker
@@ -76,39 +93,37 @@ fun AddWorkerScreen(
         }
     }
     
+    // Validation states
+    val isNameValid = name.isNotBlank() && name.length >= 2 && name.length <= 100
+    val isPhoneValid = phone.length == 10
+    val isDailyWageValid = dailyWage.isNotBlank() && (dailyWage.toDoubleOrNull() ?: 0.0) > 0 && (dailyWage.toDoubleOrNull() ?: 0.0) <= 100000
+    val isFormValid = isNameValid && isPhoneValid && isDailyWageValid
+    
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Companion") },
+                title = { 
+                    Column {
+                        Text(
+                            "Add Companion",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Fill in companion details",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            viewModel.createWorker(
-                                name = name,
-                                phone = phone,
-                                address = address,
-                                idProofType = idProofType,
-                                idProofNumber = idProofNumber,
-                                specialization = specialization,
-                                dailyWage = dailyWage.toDoubleOrNull() ?: 0.0,
-                                paymentType = paymentType,
-                                emergencyContact = emergencyContact,
-                                photoUri = photoUri
-                            )
-                        },
-                        enabled = name.isNotBlank() && 
-                                 phone.isNotBlank() && 
-                                 dailyWage.isNotBlank() &&
-                                 saveState !is UiState.Loading
-                    ) {
-                        Text("SAVE")
-                    }
-                }
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                )
             )
         }
     ) { paddingValues ->
@@ -121,97 +136,181 @@ fun AddWorkerScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Photo Section
-            Card {
+            // Photo Section - Enhanced Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)
+                )
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Photo Display
-                    if (photoUri != null) {
-                        AsyncImage(
-                            model = photoUri,
-                            contentDescription = "Companion photo",
-                            modifier = Modifier
-                                .size(120.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Card(
-                            modifier = Modifier.size(120.dp),
-                            shape = CircleShape,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    Text(
+                        "📸 Profile Photo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    
+                    // Photo Display with border
+                    Box(
+                        modifier = Modifier
+                            .size(130.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = 3.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.secondary
+                                    )
+                                ),
+                                shape = CircleShape
                             )
-                        ) {
-                            Box(
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (photoUri != null) {
+                            AsyncImage(
+                                model = photoUri,
+                                contentDescription = "Companion photo",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Surface(
                                 modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(64.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.PersonAdd,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(56.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                     
-                    // Photo Buttons
+                    // Photo Buttons - Improved
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = {
                                 if (cameraPermission.status.isGranted) {
                                     // Launch camera
                                 } else {
                                     cameraPermission.launchPermissionRequest()
                                 }
-                            }
+                            },
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Camera")
                         }
                         
-                        OutlinedButton(onClick = { galleryLauncher.launch("image/*") }) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
+                        FilledTonalButton(
+                            onClick = { galleryLauncher.launch("image/*") },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Gallery")
                         }
                     }
+                    
+                    Text(
+                        "Optional - helps identify companion",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             
-            // Full Name *
-            OutlinedTextField(
+            // Section Header - Basic Info
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Basic Information",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            
+            // Full Name * - Voice enabled (speaks Hindi, writes English)
+            VoiceTextField(
                 value = name,
-                onValueChange = { name = it },
-                label = { Text("Full Name *") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+                onValueChange = { newValue ->
+                    if (newValue.length <= 100) {
+                        name = newValue
+                    }
+                },
+                label = "Full Name *",
+                placeholder = "Say or type companion's name",
                 leadingIcon = {
-                    Icon(Icons.Default.Person, contentDescription = null)
+                    Icon(Icons.Outlined.Badge, contentDescription = null)
+                },
+                isError = name.isNotEmpty() && !isNameValid,
+                supportingText = {
+                    if (name.isNotEmpty() && name.length < 2) {
+                        Text("Name must be at least 2 characters", color = MaterialTheme.colorScheme.error)
+                    } else if (isNameValid) {
+                        Text("✓ Valid name", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             )
             
-            // Phone Number *
-            OutlinedTextField(
+            // Phone Number * - Voice enabled (say digits)
+            VoicePhoneField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Phone Number *") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Icon(Icons.Default.Phone, contentDescription = null)
-                }
+                label = "Phone Number *"
             )
+            
+            // Section Header - Work Details
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
+                Icon(
+                    Icons.Default.Work,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Work Details",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             
             // Specialization *
             ExposedDropdownMenuBox(
@@ -219,16 +318,20 @@ fun AddWorkerScreen(
                 onExpandedChange = { showSpecializationMenu = it }
             ) {
                 OutlinedTextField(
-                    value = specialization.name,
+                    value = specialization.name.replace("_", " "),
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Specialization *") },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Engineering, contentDescription = null)
+                    },
                     trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = showSpecializationMenu)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor()
+                        .menuAnchor(),
+                    shape = RoundedCornerShape(12.dp)
                 )
                 
                 ExposedDropdownMenu(
@@ -237,191 +340,327 @@ fun AddWorkerScreen(
                 ) {
                     WorkerSpecialization.values().forEach { spec ->
                         DropdownMenuItem(
-                            text = { Text(spec.name) },
+                            text = { 
+                                Text(spec.name.replace("_", " "))
+                            },
                             onClick = {
                                 specialization = spec
                                 showSpecializationMenu = false
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    when(spec) {
+                                        WorkerSpecialization.MASON -> Icons.Default.Foundation
+                                        WorkerSpecialization.CARPENTER -> Icons.Default.Carpenter
+                                        WorkerSpecialization.ELECTRICIAN -> Icons.Default.ElectricalServices
+                                        WorkerSpecialization.PLUMBER -> Icons.Default.Plumbing
+                                        WorkerSpecialization.PAINTER -> Icons.Default.FormatPaint
+                                        WorkerSpecialization.HELPER -> Icons.Default.Person
+                                        else -> Icons.Default.Build
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         )
                     }
                 }
             }
             
-            // Daily Wage *
-            OutlinedTextField(
-                value = dailyWage,
-                onValueChange = { dailyWage = it },
-                label = { Text("Daily Wage (₹) *") },
+            // Daily Wage & Payment Type in Row
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Text("₹", style = MaterialTheme.typography.titleMedium)
-                }
-            )
-            
-            // Payment Type
-            ExposedDropdownMenuBox(
-                expanded = showPaymentTypeMenu,
-                onExpandedChange = { showPaymentTypeMenu = it }
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = paymentType.name,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Payment Type") },
-                    trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
+                // Daily Wage * - Voice enabled (say "800 rupees" or "आठ सौ")
+                VoiceAmountField(
+                    value = dailyWage,
+                    onValueChange = { dailyWage = it },
+                    label = "Daily Wage *",
+                    modifier = Modifier.weight(1f)
                 )
                 
-                ExposedDropdownMenu(
+                // Payment Type
+                ExposedDropdownMenuBox(
                     expanded = showPaymentTypeMenu,
-                    onDismissRequest = { showPaymentTypeMenu = false }
+                    onExpandedChange = { showPaymentTypeMenu = it },
+                    modifier = Modifier.weight(1f)
                 ) {
-                    PaymentType.values().forEach { type ->
-                        DropdownMenuItem(
-                            text = { Text(type.name) },
-                            onClick = {
-                                paymentType = type
-                                showPaymentTypeMenu = false
-                            }
-                        )
+                    OutlinedTextField(
+                        value = paymentType.name,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Pay Cycle") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = showPaymentTypeMenu)
+                        },
+                        modifier = Modifier.menuAnchor(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    
+                    ExposedDropdownMenu(
+                        expanded = showPaymentTypeMenu,
+                        onDismissRequest = { showPaymentTypeMenu = false }
+                    ) {
+                        PaymentType.values().forEach { type ->
+                            DropdownMenuItem(
+                                text = { Text(type.name) },
+                                onClick = {
+                                    paymentType = type
+                                    showPaymentTypeMenu = false
+                                }
+                            )
+                        }
                     }
                 }
             }
             
-            // Address
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                label = { Text("Address") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 3,
-                leadingIcon = {
-                    Icon(Icons.Default.Home, contentDescription = null)
-                }
-            )
+            // Section Header - Additional Details (Collapsible)
+            var showAdditionalDetails by remember { mutableStateOf(false) }
             
-            // ID Proof Type
-            ExposedDropdownMenuBox(
-                expanded = showIdProofMenu,
-                onExpandedChange = { showIdProofMenu = it }
+            Surface(
+                onClick = { showAdditionalDetails = !showAdditionalDetails },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
-                    value = idProofType.name,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("ID Proof Type") },
-                    trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
-                )
-                
-                ExposedDropdownMenu(
-                    expanded = showIdProofMenu,
-                    onDismissRequest = { showIdProofMenu = false }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(16.dp)
                 ) {
-                    IdProofType.values().forEach { type ->
-                        DropdownMenuItem(
-                            text = { Text(type.name) },
-                            onClick = {
-                                idProofType = type
-                                showIdProofMenu = false
-                            }
-                        )
-                    }
+                    Icon(
+                        Icons.Default.MoreHoriz,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        "Additional Details (Optional)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        if (showAdditionalDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             
-            // ID Proof Number
-            OutlinedTextField(
-                value = idProofNumber,
-                onValueChange = { idProofNumber = it },
-                label = { Text("ID Proof Number") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            
-            // Emergency Contact
-            OutlinedTextField(
-                value = emergencyContact,
-                onValueChange = { emergencyContact = it },
-                label = { Text("Emergency Contact") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = {
-                    Icon(Icons.Default.Phone, contentDescription = null)
+            AnimatedVisibility(
+                visible = showAdditionalDetails,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    // Address - Voice enabled
+                    VoiceDescriptionField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = "Address",
+                        placeholder = "Say or type residential address",
+                        maxLength = 500
+                    )
+                    
+                    // ID Proof Type & Number in Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // ID Proof Type
+                        ExposedDropdownMenuBox(
+                            expanded = showIdProofMenu,
+                            onExpandedChange = { showIdProofMenu = it },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            OutlinedTextField(
+                                value = idProofType.name,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("ID Type") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = showIdProofMenu)
+                                },
+                                modifier = Modifier.menuAnchor(),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            
+                            ExposedDropdownMenu(
+                                expanded = showIdProofMenu,
+                                onDismissRequest = { showIdProofMenu = false }
+                            ) {
+                                IdProofType.values().forEach { type ->
+                                    DropdownMenuItem(
+                                        text = { Text(type.name) },
+                                        onClick = {
+                                            idProofType = type
+                                            showIdProofMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        
+                        // ID Proof Number
+                        OutlinedTextField(
+                            value = idProofNumber,
+                            onValueChange = { newValue ->
+                                // Limit ID number to 20 characters
+                                if (newValue.length <= 20) {
+                                    idProofNumber = newValue
+                                }
+                            },
+                            label = { Text("ID Number") },
+                            placeholder = { Text("Enter ID") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                    
+                    // Emergency Contact - Voice enabled
+                    VoicePhoneField(
+                        value = emergencyContact,
+                        onValueChange = { emergencyContact = it },
+                        label = "Emergency Contact"
+                    )
                 }
-            )
+            }
             
             // Error Display
-            if (saveState is UiState.Error) {
+            AnimatedVisibility(
+                visible = saveState is UiState.Error,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = (saveState as UiState.Error).message,
+                    Row(
                         modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Error,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = (saveState as? UiState.Error)?.message ?: "An error occurred",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             }
             
             // Loading
-            if (saveState is UiState.Loading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            AnimatedVisibility(
+                visible = saveState is UiState.Loading,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                )
             }
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            // Submit Button
+            // Form Validation Summary
+            if (!isFormValid && (name.isNotEmpty() || phone.isNotEmpty() || dailyWage.isNotEmpty())) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            "Please fix the following:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        if (!isNameValid && name.isNotEmpty()) {
+                            Text("• Name must be 2-100 characters", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!isPhoneValid && phone.isNotEmpty()) {
+                            Text("• Phone must be exactly 10 digits", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!isDailyWageValid && dailyWage.isNotEmpty()) {
+                            Text("• Daily wage must be ₹1 - ₹1,00,000", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            
+            // Submit Button - Enhanced
             Button(
                 onClick = {
                     val dailyWageValue = dailyWage.toDoubleOrNull() ?: 0.0
                     
                     viewModel.createWorker(
-                        name = name,
-                        phone = phone,
-                        address = address,
+                        name = name.trim(),
+                        phone = phone.trim(),
+                        address = address.trim(),
                         idProofType = idProofType,
-                        idProofNumber = idProofNumber,
+                        idProofNumber = idProofNumber.trim(),
                         specialization = specialization,
                         dailyWage = dailyWageValue,
                         paymentType = paymentType,
-                        emergencyContact = emergencyContact,
-                        photoUri = null
+                        emergencyContact = emergencyContact.trim(),
+                        photoUri = photoUri
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                enabled = name.isNotBlank() && 
-                         phone.isNotBlank() && 
-                         specialization.name.isNotBlank() &&
-                         saveState !is UiState.Loading
+                enabled = isFormValid && saveState !is UiState.Loading,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             ) {
                 if (saveState is UiState.Loading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
                     )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("Adding...", style = MaterialTheme.typography.titleMedium)
                 } else {
-                    Icon(Icons.Default.Add, contentDescription = null)
+                    Icon(Icons.Default.PersonAdd, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add Companion", style = MaterialTheme.typography.titleMedium)
+                    Text("Add Companion", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
             
-            Spacer(modifier = Modifier.height(16.dp))
+            // Help text
+            Text(
+                text = "Fields marked with * are required",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }

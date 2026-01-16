@@ -26,7 +26,24 @@ data class CompanionAttendanceData(
     val checkOutTime: String? = null,
     val photoUrl: String? = null,
     val checkInPhotoUrl: String? = null,
-    val checkOutPhotoUrl: String? = null
+    val checkOutPhotoUrl: String? = null,
+    // Location data for check-in
+    val checkInAddress: String? = null,
+    val checkInLatitude: Double = 0.0,
+    val checkInLongitude: Double = 0.0,
+    // Location data for check-out
+    val checkOutAddress: String? = null,
+    val checkOutLatitude: Double = 0.0,
+    val checkOutLongitude: Double = 0.0,
+    // Current/Live location of companion
+    val currentLatitude: Double = 0.0,
+    val currentLongitude: Double = 0.0,
+    val locationCity: String? = null,
+    val locationArea: String? = null,
+    val locationUpdatedAt: Long = 0L,
+    // Distance from contractor
+    val distanceFromContractor: String? = null,
+    val distanceMeters: Double = 0.0
 )
 
 /**
@@ -70,11 +87,21 @@ class OnlineAttendanceViewModel @Inject constructor(
     
     /**
      * Load companions and their attendance status with real-time listener
+     * Also fetches current location and calculates distance from contractor
      */
     private fun loadCompanionsWithAttendance() {
         val userId = auth.currentUser?.uid ?: return
         
         android.util.Log.d("OnlineAttendanceVM", "Loading companions for contractor: $userId")
+        
+        // First, get contractor's location for distance calculation
+        firestore.collection("users").document(userId).get()
+            .addOnSuccessListener { contractorDoc ->
+                val contractorLocation = contractorDoc.get("location") as? Map<*, *>
+                contractorLatitude = (contractorLocation?.get("latitude") as? Number)?.toDouble() ?: 0.0
+                contractorLongitude = (contractorLocation?.get("longitude") as? Number)?.toDouble() ?: 0.0
+                android.util.Log.d("OnlineAttendanceVM", "📍 Contractor location: $contractorLatitude, $contractorLongitude")
+            }
         
         // Listen to workers collection
         workersListener = firestore.collection("workers")
@@ -93,18 +120,58 @@ class OnlineAttendanceViewModel @Inject constructor(
                     // Skip if ID is still empty or blank
                     if (workerId.isBlank()) return@mapNotNull null
                     
+                    // Get current location from worker document
+                    val locationData = doc.get("location") as? Map<*, *>
+                    val currentLat = (locationData?.get("latitude") as? Number)?.toDouble() ?: 0.0
+                    val currentLon = (locationData?.get("longitude") as? Number)?.toDouble() ?: 0.0
+                    val locationCity = locationData?.get("city") as? String
+                    val locationArea = locationData?.get("area") as? String
+                    val locationUpdatedAt = (locationData?.get("updatedAt") as? Number)?.toLong() ?: 0L
+                    
+                    // Calculate distance from contractor
+                    val (distanceStr, distanceM) = calculateDistanceFromContractor(currentLat, currentLon)
+                    
                     CompanionAttendanceData(
                         companionId = workerId,
                         name = name,
-                        attendanceStatus = "NOT_MARKED"
+                        attendanceStatus = "NOT_MARKED",
+                        currentLatitude = currentLat,
+                        currentLongitude = currentLon,
+                        locationCity = locationCity,
+                        locationArea = locationArea,
+                        locationUpdatedAt = locationUpdatedAt,
+                        distanceFromContractor = distanceStr,
+                        distanceMeters = distanceM
                     )
                 } ?: emptyList()
                 
-                android.util.Log.d("OnlineAttendanceVM", "Loaded ${workers.size} workers")
+                android.util.Log.d("OnlineAttendanceVM", "Loaded ${workers.size} workers with locations")
                 
                 // Now get today's attendance for these workers
                 loadTodayAttendance(workers)
             }
+    }
+    
+    // Contractor's location for distance calculation
+    private var contractorLatitude: Double = 0.0
+    private var contractorLongitude: Double = 0.0
+    
+    /**
+     * Calculate distance between contractor and companion
+     * Uses Haversine formula for accurate distance
+     */
+    private fun calculateDistanceFromContractor(companionLat: Double, companionLon: Double): Pair<String?, Double> {
+        if (contractorLatitude == 0.0 && contractorLongitude == 0.0) return Pair(null, 0.0)
+        if (companionLat == 0.0 && companionLon == 0.0) return Pair(null, 0.0)
+        
+        val distanceResult = com.relo.appie.data.location.DistanceCalculator.calculateDistance(
+            fromLat = contractorLatitude,
+            fromLon = contractorLongitude,
+            toLat = companionLat,
+            toLon = companionLon
+        )
+        
+        return Pair(distanceResult.formattedDistance, distanceResult.meters)
     }
     
     /**
@@ -151,7 +218,15 @@ class OnlineAttendanceViewModel @Inject constructor(
                         "checkOutTime" to doc.getTimestamp("checkOutTime"),
                         "photoUrl" to doc.getString("photoUrl"),
                         "checkInPhotoUrl" to doc.getString("checkInPhotoUrl"),
-                        "checkOutPhotoUrl" to doc.getString("checkOutPhotoUrl")
+                        "checkOutPhotoUrl" to doc.getString("checkOutPhotoUrl"),
+                        // Location data for check-in
+                        "checkInAddress" to doc.getString("checkInAddress"),
+                        "checkInLatitude" to (doc.getDouble("checkInLatitude") ?: 0.0),
+                        "checkInLongitude" to (doc.getDouble("checkInLongitude") ?: 0.0),
+                        // Location data for check-out
+                        "checkOutAddress" to doc.getString("checkOutAddress"),
+                        "checkOutLatitude" to (doc.getDouble("checkOutLatitude") ?: 0.0),
+                        "checkOutLongitude" to (doc.getDouble("checkOutLongitude") ?: 0.0)
                     )
                 }
                 
@@ -172,7 +247,15 @@ class OnlineAttendanceViewModel @Inject constructor(
                             checkOutTime = checkOutTimestamp?.toDate()?.let { timeFormat.format(it) },
                             photoUrl = attendance["photoUrl"] as? String,
                             checkInPhotoUrl = attendance["checkInPhotoUrl"] as? String,
-                            checkOutPhotoUrl = attendance["checkOutPhotoUrl"] as? String
+                            checkOutPhotoUrl = attendance["checkOutPhotoUrl"] as? String,
+                            // Location data for check-in
+                            checkInAddress = attendance["checkInAddress"] as? String,
+                            checkInLatitude = (attendance["checkInLatitude"] as? Double) ?: 0.0,
+                            checkInLongitude = (attendance["checkInLongitude"] as? Double) ?: 0.0,
+                            // Location data for check-out
+                            checkOutAddress = attendance["checkOutAddress"] as? String,
+                            checkOutLatitude = (attendance["checkOutLatitude"] as? Double) ?: 0.0,
+                            checkOutLongitude = (attendance["checkOutLongitude"] as? Double) ?: 0.0
                         )
                     } else {
                         worker

@@ -95,6 +95,7 @@ fun AppDrawer(
                         onCloseDrawer()
                     }
                 )
+                
                 DrawerMenuItem(
                     icon = Icons.Default.BarChart,
                     title = "Reports",
@@ -270,32 +271,13 @@ private fun DrawerHeader(
             .padding(24.dp)
     ) {
         Column {
-            // Profile Photo
-            if (userProfile?.profilePhoto?.isNotBlank() == true) {
-                AsyncImage(
-                    model = userProfile.profilePhoto,
-                    contentDescription = "Profile",
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(Lavender),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Person,
-                        contentDescription = null,
-                        modifier = Modifier.size(40.dp),
-                        tint = DeepPurple
-                    )
-                }
-            }
+            // Profile Photo with shimmer loading
+            OptimizedProfileImageWithShimmer(
+                imageUrl = userProfile?.profilePhoto,
+                size = 72.dp,
+                contentDescription = "Profile",
+                backgroundColor = Lavender
+            )
             
             Spacer(modifier = Modifier.height(16.dp))
             

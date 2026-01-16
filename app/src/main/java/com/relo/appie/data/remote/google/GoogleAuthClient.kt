@@ -79,6 +79,8 @@ class GoogleAuthClient @Inject constructor(
                 ?: return Resource.Error("Web Client ID is not configured. Add GOOGLE_WEB_CLIENT_ID to local.properties")
 
             Log.d(TAG, "Starting Google Sign-In...")
+            Log.d(TAG, "Context type: ${context.javaClass.simpleName}")
+            Log.d(TAG, "Web Client ID: ${BuildConfig.GOOGLE_WEB_CLIENT_ID.take(20)}...")
             
             val result = credentialManager.getCredential(
                 request = request,
@@ -87,6 +89,7 @@ class GoogleAuthClient @Inject constructor(
             
             val elapsed = System.currentTimeMillis() - startTime
             Log.d(TAG, "Google Sign-In completed in ${elapsed}ms")
+            Log.d(TAG, "Got credential type: ${result.credential.type}")
 
             return handleSignIn(result)
         } catch (e: androidx.credentials.exceptions.NoCredentialException) {
@@ -110,10 +113,17 @@ class GoogleAuthClient @Inject constructor(
 
     private fun handleSignIn(result: GetCredentialResponse): Resource<GoogleSignInResult> {
         val credential = result.credential
+        Log.d(TAG, "handleSignIn - Credential class: ${credential.javaClass.simpleName}")
+        Log.d(TAG, "handleSignIn - Credential type: ${credential.type}")
+        Log.d(TAG, "handleSignIn - Is CustomCredential: ${credential is CustomCredential}")
+        
         return if (credential is CustomCredential && 
                    credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             try {
                 val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                Log.d(TAG, "handleSignIn - Got ID token for: ${googleIdTokenCredential.id}")
+                Log.d(TAG, "handleSignIn - Display name: ${googleIdTokenCredential.displayName}")
+                Log.d(TAG, "handleSignIn - Token length: ${googleIdTokenCredential.idToken.length}")
                 Resource.Success(
                     GoogleSignInResult(
                         idToken = googleIdTokenCredential.idToken,
@@ -123,13 +133,16 @@ class GoogleAuthClient @Inject constructor(
                     )
                 )
             } catch (e: Exception) {
-                Resource.Error("Failed to parse Google credential")
+                Log.e(TAG, "handleSignIn - Failed to parse credential", e)
+                Resource.Error("Failed to parse Google credential: ${e.message}")
             }
         } else {
-            Resource.Error("Unexpected credential type")
+            Log.e(TAG, "handleSignIn - Unexpected credential type: ${credential.type}")
+            Resource.Error("Unexpected credential type: ${credential.type}")
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     suspend fun signOut(context: Context) {
         try {
             credentialManager.clearCredentialState(androidx.credentials.ClearCredentialStateRequest())

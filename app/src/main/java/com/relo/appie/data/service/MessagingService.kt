@@ -149,22 +149,31 @@ class MessagingService : FirebaseMessagingService() {
                     "tokenUpdatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
                 
+                val firestore = FirebaseFirestore.getInstance()
+                
                 // Save to users collection (for contractors/companions)
-                FirebaseFirestore.getInstance()
+                firestore
                     .collection("users")
                     .document(userId)
                     .set(tokenData, com.google.firebase.firestore.SetOptions.merge())
                     .await()
                 
+                // Also save to managers collection (CRITICAL for Cloud Functions to notify managers)
+                firestore
+                    .collection("managers")
+                    .document(userId)
+                    .set(tokenData, com.google.firebase.firestore.SetOptions.merge())
+                    .await()
+                
                 // Also save to workers collection
-                FirebaseFirestore.getInstance()
+                firestore
                     .collection("workers")
                     .document(userId)
                     .set(tokenData, com.google.firebase.firestore.SetOptions.merge())
                     .await()
                 
                 // Also save to hirers collection (for hirers)
-                FirebaseFirestore.getInstance()
+                firestore
                     .collection("hirers")
                     .document(userId)
                     .set(tokenData, com.google.firebase.firestore.SetOptions.merge())
@@ -172,7 +181,7 @@ class MessagingService : FirebaseMessagingService() {
                     
                 // SECURITY FIX: Only log in debug builds
                 if (com.relo.appie.BuildConfig.DEBUG) {
-                    android.util.Log.d(TAG, "✅ FCM token saved successfully")
+                    android.util.Log.d(TAG, "✅ FCM token saved to all collections")
                 }
             } catch (e: Exception) {
                 // SECURITY FIX: Only log errors in debug builds
@@ -186,6 +195,9 @@ class MessagingService : FirebaseMessagingService() {
     /**
      * Called when a message is received from FCM.
      * Routes to appropriate handler based on notification type.
+     * 
+     * IMPORTANT: Also marks chat messages as DELIVERED (double gray tick ✓✓)
+     * This enables WhatsApp-style delivery receipts.
      */
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
@@ -197,25 +209,118 @@ class MessagingService : FirebaseMessagingService() {
         
         when (type) {
             "CHECKIN", "CHECKOUT", "ATTENDANCE" -> showAttendanceNotification(data)
+            com.relo.appie.data.location.OnDemandLocation.FCM_TYPE -> showOnDemandLocationRequest(data)
             "APPLICATION" -> showApplicationNotification(data)
+            "CHAT_MESSAGE" -> {
+                // Mark message as DELIVERED when FCM notification arrives
+                markMessageAsDelivered(data)
+                showChatNotification(data)
+            }
             else -> showChatNotification(data)
         }
     }
     
     /**
+     * ═══════════════════════════════════════════════════════════════════════════
+     * DELIVERED STATUS - WhatsApp-style double gray tick (✓✓)
+     * ═══════════════════════════════════════════════════════════════════════════
+     * 
+     * When FCM notification is received on device, update message status to DELIVERED.
+     * This shows the sender that the message reached recipient's device.
+     * 
+     * Status flow: SENT (✓) → DELIVERED (✓✓) → READ (✓✓ blue)
+     * 
+     * SCALABILITY: 
+     * - Single Firestore update per message
+     * - Only updates if status is currently SENT (prevents downgrade from READ)
+     */
+    private fun markMessageAsDelivered(data: Map<String, String>) {
+        val messageId = data["messageId"] ?: return
+        val chatType = data["chatType"] ?: return
+        val projectId = data["projectId"]
+        val managerId = data["managerId"]
+        
+        android.util.Log.d(TAG, "📨 Marking message as DELIVERED: $messageId")
+        
+        serviceScope.launch {
+            try {
+                val messageRef = when (chatType) {
+                    "PROJECT" -> {
+                        if (projectId.isNullOrEmpty()) return@launch
+                        FirebaseFirestore.getInstance()
+                            .collection("projects")
+                            .document(projectId)
+                            .collection("chat_messages")
+                            .document(messageId)
+                    }
+                    "GLOBAL" -> {
+                        if (managerId.isNullOrEmpty()) return@launch
+                        FirebaseFirestore.getInstance()
+                            .collection("managers")
+                            .document(managerId)
+                            .collection("global_chat_messages")
+                            .document(messageId)
+                    }
+                    else -> return@launch
+                }
+                
+                // Only update if status is SENT (don't downgrade from READ)
+                val doc = messageRef.get().await()
+                val currentStatus = doc.getString("status")
+                
+                if (currentStatus == "SENT") {
+                    messageRef.update(
+                        mapOf(
+                            "status" to "DELIVERED",
+                            "deliveredAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    android.util.Log.d(TAG, "✅ Message $messageId marked as DELIVERED")
+                } else {
+                    android.util.Log.d(TAG, "⏭️ Message $messageId status is $currentStatus, not updating")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "❌ Failed to mark as delivered: ${e.message}")
+            }
+        }
+    }
+    
+    /**
      * Show attendance notification (CHECKIN/CHECKOUT)
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════
+     * INSTANT HEADS-UP NOTIFICATION WITH SOUND
+     * ═══════════════════════════════════════════════════════════════════════════
+     * - Appears as overlay on top of screen
+     * - Plays default notification sound
+     * - Strong vibration pattern
+     * - Works even when app is in background
      */
     private fun showAttendanceNotification(data: Map<String, String>) {
         createAttendanceChannel()
         
         val type = data["type"] ?: "ATTENDANCE"
         val title = data["title"] ?: when(type) {
-            "CHECKIN" -> "✅ Check-In Alert"
-            "CHECKOUT" -> "🏁 Check-Out Alert"
-            else -> "📋 Attendance Update"
+            "CHECKIN" -> "Check-In Alert"
+            "CHECKOUT" -> "Check-Out Alert"
+            else -> "Attendance Update"
         }
         val message = data["message"] ?: "A companion has marked attendance"
         val companionId = data["companionId"] ?: ""
+        val companionName = data["companionName"] ?: "Companion"
+        val projectName = data["projectName"] ?: ""
+        val location = data["location"] ?: ""
+        
+        // Build rich notification message
+        val fullMessage = buildString {
+            append(message)
+            if (projectName.isNotEmpty()) {
+                append("\nProject: $projectName")
+            }
+            if (location.isNotEmpty()) {
+                append("\nLocation: $location")
+            }
+        }
         
         // Deep link to attendance dashboard
         val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
@@ -231,24 +336,88 @@ class MessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Full-screen intent for maximum visibility (heads-up)
+        val fullScreenIntent = PendingIntent.getActivity(
+            this,
+            System.currentTimeMillis().toInt() + 1,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = NotificationCompat.Builder(this, ATTENDANCE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(fullMessage))
+            // ═══════════════════════════════════════════════════════════════
+            // HEADS-UP NOTIFICATION TRIGGERS
+            // ═══════════════════════════════════════════════════════════════
+            .setPriority(NotificationCompat.PRIORITY_MAX) // Maximum priority for heads-up
+            .setCategory(NotificationCompat.CATEGORY_ALARM) // Alarm category = highest priority
+            .setDefaults(NotificationCompat.DEFAULT_ALL) // Sound + Vibration + Lights
+            .setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION))
+            .setVibrate(longArrayOf(0, 400, 200, 400, 200, 400)) // Strong vibration pattern
+            .setLights(android.graphics.Color.GREEN, 500, 500)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .setVibrate(longArrayOf(0, 300, 100, 300)) // Vibration pattern
+            .setFullScreenIntent(fullScreenIntent, true) // Full-screen intent for heads-up
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC) // Show on lock screen
+            .setOngoing(false)
             .build()
 
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(companionId.hashCode(), notification)
         
-        android.util.Log.d("MessagingService", "🔔 Attendance notification shown: $title")
+        // Use unique notification ID to prevent overwriting
+        val notificationId = (companionId + System.currentTimeMillis()).hashCode()
+        notificationManager.notify(notificationId, notification)
+        
+        android.util.Log.d(TAG, "🔔 Attendance notification shown (heads-up + sound): $title for $companionName")
     }
     
+    /**
+     * On-demand location request (manager clicks "See location")
+     *
+     * Uses a full-screen intent activity to create an immediate overlay-style prompt.
+     */
+    private fun showOnDemandLocationRequest(data: Map<String, String>) {
+        createAttendanceChannel() // Reuse existing high-importance channel for heads-up
+
+        val requesterId = data["requesterId"] ?: ""
+        val requesterName = data["requesterName"] ?: "Manager"
+        val sessionId = data["sessionId"] ?: ""
+
+        val intent = Intent(this, com.relo.appie.presentation.ui.location.LocationRequestOverlayActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(com.relo.appie.presentation.ui.location.LocationRequestOverlayActivity.EXTRA_REQUESTER_ID, requesterId)
+            putExtra(com.relo.appie.presentation.ui.location.LocationRequestOverlayActivity.EXTRA_REQUESTER_NAME, requesterName)
+            putExtra(com.relo.appie.presentation.ui.location.LocationRequestOverlayActivity.EXTRA_SESSION_ID, sessionId)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            ("on_demand_loc_" + System.currentTimeMillis()).hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = "Location requested"
+        val message = "$requesterName is requesting your location"
+
+        val notification = NotificationCompat.Builder(this, ATTENDANCE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_location_small)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setAutoCancel(true)
+            .setFullScreenIntent(pendingIntent, true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(("on_demand_loc_" + sessionId).hashCode(), notification)
+    }
+
     /**
      * Show job application notification (for Hirers)
      */
@@ -352,17 +521,45 @@ class MessagingService : FirebaseMessagingService() {
             val channel = NotificationChannel(
                 ATTENDANCE_CHANNEL_ID,
                 ATTENDANCE_CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_HIGH // IMPORTANCE_HIGH = Heads-up notification
             ).apply {
                 description = "Real-time attendance alerts from companions"
+                
+                // ═══════════════════════════════════════════════════════════════
+                // HEADS-UP NOTIFICATION SETTINGS
+                // ═══════════════════════════════════════════════════════════════
+                
+                // Sound - Use default notification sound
+                setSound(
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                
+                // Vibration pattern for attention
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 300, 100, 300)
+                vibrationPattern = longArrayOf(0, 400, 200, 400) // Strong vibration
+                
+                // Visual alerts
                 enableLights(true)
                 lightColor = android.graphics.Color.GREEN
+                
+                // Show on lock screen
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                
+                // Bypass Do Not Disturb (optional - comment out if not needed)
+                setBypassDnd(true)
+                
+                // Show badge on app icon
+                setShowBadge(true)
             }
             
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
+            
+            android.util.Log.d(TAG, "✅ Attendance notification channel created with sound + heads-up")
         }
     }
     

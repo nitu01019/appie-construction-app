@@ -63,6 +63,7 @@ class CompanionLocationRepositoryImpl @Inject constructor(
                     ?: 0L
                 
                 // Get location source (from aggressive provider)
+                @Suppress("UNUSED_VARIABLE")
                 val locationSource = (locationMap?.get("source") as? String) ?: "UNKNOWN"
                 
                 CompanionLocation(

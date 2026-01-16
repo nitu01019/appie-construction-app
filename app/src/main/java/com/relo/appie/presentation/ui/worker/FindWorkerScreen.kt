@@ -29,6 +29,7 @@ import com.relo.appie.domain.model.SkillCategory
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.worker.AvailabilityStatus
 import com.relo.appie.domain.model.worker.WorkerProfile
+import com.relo.appie.presentation.components.WorkerListSkeleton
 
 private val WorkerPrimary = Color(0xFF1976D2)
 
@@ -119,12 +120,11 @@ fun FindWorkerScreen(
             // Workers List
             when (val state = workersState) {
                 is UiState.Loading -> {
-                    Box(
+                    // Show skeleton loading instead of spinner
+                    WorkerListSkeleton(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = WorkerPrimary)
-                    }
+                        itemCount = 5
+                    )
                 }
                 is UiState.Success -> {
                     val workers = state.data
@@ -142,7 +142,11 @@ fun FindWorkerScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(workers) { worker ->
+                            // OPTIMIZATION: Use key for efficient recomposition
+                            items(
+                                items = workers,
+                                key = { it.workerId }
+                            ) { worker ->
                                 WorkerCard(
                                     worker = worker,
                                     onClick = { onWorkerClick(worker) }

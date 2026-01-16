@@ -27,6 +27,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.relo.appie.R
 import com.relo.appie.domain.model.ContractorNotification
 import com.relo.appie.domain.model.NotificationType
+import com.relo.appie.data.local.preferences.NotificationCachePreferences
+import com.relo.appie.data.local.preferences.NotificationCachePreferences.CachedNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -40,12 +45,14 @@ import kotlinx.coroutines.tasks.await
 @Composable
 fun RealtimeNotificationListener(
     contractorId: String,
+    notificationCache: NotificationCachePreferences? = null,
     onNotificationClick: (ContractorNotification) -> Unit = {}
 ) {
     if (contractorId.isEmpty()) return
     
     var notifications by remember { mutableStateOf<List<ContractorNotification>>(emptyList()) }
     val firestore = remember { FirebaseFirestore.getInstance() }
+    val cacheScope = rememberCoroutineScope()
     val context = LocalContext.current
     
     // Track seen notification IDs to avoid duplicate local notifications
@@ -93,6 +100,33 @@ fun RealtimeNotificationListener(
                         showLocalNotification(context, notification)
                         seenNotificationIds.value = seenNotificationIds.value + notification.id
                         android.util.Log.d("NotificationListener", "🔔 Triggered local notification: ${notification.title}")
+                        
+                        // Cache notification locally for notification center
+                        notificationCache?.let { cache ->
+                            cacheScope.launch {
+                                val cachedNotification = CachedNotification(
+                                    id = notification.id,
+                                    type = when (notification.type) {
+                                        NotificationType.CHECKIN -> NotificationCachePreferences.NotificationType.CHECK_IN
+                                        NotificationType.CHECKOUT -> NotificationCachePreferences.NotificationType.CHECK_OUT
+                                        NotificationType.WORKER_COUNT -> NotificationCachePreferences.NotificationType.WORKER_COUNT
+                                        NotificationType.LOGIN_REQUEST -> NotificationCachePreferences.NotificationType.OTP_REQUEST
+                                        else -> NotificationCachePreferences.NotificationType.GENERAL
+                                    },
+                                    title = notification.title,
+                                    message = notification.message,
+                                    timestamp = notification.timestamp?.toDate()?.time ?: System.currentTimeMillis(),
+                                    isRead = false,
+                                    data = mapOf(
+                                        "companionId" to (notification.companionId ?: ""),
+                                        "projectId" to (notification.projectId ?: ""),
+                                        "companionName" to (notification.companionName ?: "")
+                                    )
+                                )
+                                cache.addNotification(cachedNotification)
+                                android.util.Log.d("NotificationListener", "💾 Cached notification: ${notification.title}")
+                            }
+                        }
                     }
                 }
                 

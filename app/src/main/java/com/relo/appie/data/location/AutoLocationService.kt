@@ -14,19 +14,23 @@ import javax.inject.Singleton
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- * AUTO LOCATION SERVICE - Automatically Get & Upload Location
+ * AUTO LOCATION SERVICE - DEPRECATED (CONTINUOUS UPLOADS DISABLED)
  * ═══════════════════════════════════════════════════════════════════════════════
  * 
- * This service is called automatically when:
- * 1. App opens
- * 2. User logs in (any role - companion/worker)
- * 3. App comes to foreground
- * 4. FCM notification received
+ * ⚠️ WARNING: Automatic location uploads have been DISABLED!
  * 
- * It uses AggressiveLocationProvider to get location by ANY means
- * and uploads to Firestore immediately.
+ * OLD BEHAVIOR (REMOVED):
+ * - Uploaded to workers, companions, AND users collections on every app open
+ * - Caused massive Firestore write quota consumption
+ * - 3 writes × every app open × all users = unlimited writes!
  * 
- * NO PERMISSION NEEDED for basic functionality (IP geolocation works always)
+ * NEW SYSTEM (OnDemandLocationManager):
+ * - Location uploaded ONLY when manager requests via tracking_triggers
+ * - Max 6 writes per 3-minute session
+ * - ~29 writes per worker per day
+ * 
+ * This class is now BLOCKED except for getCurrentLocation() which
+ * returns location WITHOUT uploading to Firestore.
  */
 @Singleton
 class AutoLocationService @Inject constructor(
@@ -45,95 +49,43 @@ class AutoLocationService @Inject constructor(
     }
     
     /**
-     * Automatically fetch and upload location
-     * Call this on app open, login, or any activity resume
+     * ⛔ BLOCKED - Automatic location uploads disabled
      * 
-     * @param userId Optional user ID (uses current auth user if not provided)
-     * @param forceUpload If true, uploads even if recently uploaded
+     * This method was uploading to 3 collections on every app open!
+     * Use OnDemandLocationManager for live tracking instead.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun fetchAndUploadLocation(userId: String? = null, forceUpload: Boolean = false) {
-        serviceScope.launch {
-            try {
-                val uid = userId ?: auth.currentUser?.uid
-                if (uid == null) {
-                    android.util.Log.w(TAG, "⚠️ No user ID, skipping location upload")
-                    return@launch
-                }
-                
-                android.util.Log.d(TAG, "🚀 Auto-fetching location for user: $uid")
-                
-                // Get location using aggressive provider (tries ALL methods)
-                val location = aggressiveLocationProvider.getLocation()
-                
-                android.util.Log.d(TAG, "📍 Got location: ${location.latitude}, ${location.longitude} (${location.source})")
-                
-                // Upload to all relevant collections
-                uploadLocationToFirestore(uid, location)
-                
-                android.util.Log.d(TAG, "✅ Location uploaded successfully")
-                
-            } catch (e: Exception) {
-                android.util.Log.e(TAG, "❌ Auto location failed: ${e.message}")
-            }
-        }
+        // ═══════════════════════════════════════════════════════════════════════════
+        // ⛔ BLOCKED: Auto location uploads disabled to prevent quota exhaustion!
+        // Was writing to workers, companions, AND users collections = 3 writes/call!
+        // Use OnDemandLocationManager for on-demand tracking (manager-triggered)
+        // ═══════════════════════════════════════════════════════════════════════════
+        android.util.Log.w(TAG, "⛔ fetchAndUploadLocation() BLOCKED - Use OnDemandLocationManager")
     }
     
     /**
-     * Upload location to Firestore (workers, companions, users collections)
+     * ⛔ BLOCKED - Upload disabled
      */
+    @Suppress("UNUSED_PARAMETER")
     private suspend fun uploadLocationToFirestore(userId: String, location: AggressiveLocationResult) {
-        val locationData = mapOf(
-            "location" to location.toFirestoreMap(),
-            "lastLocationUpdate" to System.currentTimeMillis()
-        )
-        
-        // Try workers collection first
-        try {
-            firestore.collection(COLLECTION_WORKERS)
-                .document(userId)
-                .set(locationData, SetOptions.merge())
-                .await()
-            android.util.Log.d(TAG, "✅ Updated workers collection")
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "⚠️ Could not update workers: ${e.message}")
-        }
-        
-        // Try companions collection
-        try {
-            firestore.collection(COLLECTION_COMPANIONS)
-                .document(userId)
-                .set(locationData, SetOptions.merge())
-                .await()
-            android.util.Log.d(TAG, "✅ Updated companions collection")
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "⚠️ Could not update companions: ${e.message}")
-        }
-        
-        // Try users collection
-        try {
-            firestore.collection(COLLECTION_USERS)
-                .document(userId)
-                .set(locationData, SetOptions.merge())
-                .await()
-            android.util.Log.d(TAG, "✅ Updated users collection")
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "⚠️ Could not update users: ${e.message}")
-        }
+        android.util.Log.w(TAG, "⛔ uploadLocationToFirestore() BLOCKED")
     }
     
     /**
-     * Get current location without uploading
-     * Useful for display purposes
+     * Get current location WITHOUT uploading to Firestore
+     * This is safe to use - no Firestore writes
      */
     suspend fun getCurrentLocation(): AggressiveLocationResult {
         return aggressiveLocationProvider.getLocation()
     }
     
     /**
-     * Force immediate location fetch and upload
-     * Call this when manager requests location via FCM
+     * ⛔ BLOCKED - Force upload disabled
+     * Use OnDemandLocationManager.requestWorkerLocation() instead
      */
+    @Suppress("UNUSED_PARAMETER")
     fun forceLocationUpdate(userId: String? = null) {
-        fetchAndUploadLocation(userId, forceUpload = true)
+        android.util.Log.w(TAG, "⛔ forceLocationUpdate() BLOCKED - Use OnDemandLocationManager")
     }
 }

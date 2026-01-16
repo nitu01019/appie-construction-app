@@ -157,10 +157,15 @@ class AuthRepositoryImpl @Inject constructor(
                 updatedAt = System.currentTimeMillis()
             )
 
-            firestore.collection(CONTRACTORS_COLLECTION)
-                .document(uid)
-                .set(contractor)
-                .await()
+            // Firestore write with timeout to prevent infinite loading
+            kotlinx.coroutines.withTimeout(15000) {
+                firestore.collection(CONTRACTORS_COLLECTION)
+                    .document(uid)
+                    .set(contractor)
+                    .await()
+            }
+            
+            android.util.Log.d("AuthRepo", "✅ Contractor registered successfully: $uid")
 
             emit(Resource.Success(contractor))
 
@@ -214,6 +219,15 @@ class AuthRepositoryImpl @Inject constructor(
                 auth.signOut()
                 throw Exception("Access denied: Not a contractor account")
             }
+            
+            // Subscribe to FCM topics for push notifications
+            // Manager subscribes to their own global chat topic to receive companion messages
+            com.relo.appie.data.service.MessagingService.subscribeToTopics(
+                userId = uid,
+                managerId = uid, // Manager's own ID
+                projectIds = emptyList() // Projects subscribed separately
+            )
+            android.util.Log.d("AuthRepo", "✅ Manager subscribed to FCM topics")
 
             emit(Resource.Success(contractor))
 
@@ -258,12 +272,20 @@ class AuthRepositoryImpl @Inject constructor(
                 ?: throw Exception("Invalid contractor data")
 
             val authResult = auth.signInWithEmailAndPassword(email, password).await()
-            if (authResult.user == null) throw Exception("Authentication failed")
+            val uid = authResult.user?.uid ?: throw Exception("Authentication failed")
 
             val contractorDto = contractorDoc.toObject(ContractorDto::class.java)
                 ?: throw Exception("Failed to parse contractor data")
 
             val contractor = contractorDto.toContractor()
+            
+            // Subscribe to FCM topics for push notifications
+            com.relo.appie.data.service.MessagingService.subscribeToTopics(
+                userId = uid,
+                managerId = uid,
+                projectIds = emptyList()
+            )
+            android.util.Log.d("AuthRepo", "✅ Manager subscribed to FCM topics (contractorId login)")
 
             emit(Resource.Success(contractor))
 
@@ -422,30 +444,64 @@ class AuthRepositoryImpl @Inject constructor(
     
     override suspend fun loginWithGoogle(idToken: String): Flow<Resource<Contractor>> = flow {
         emit(Resource.Loading())
+        android.util.Log.d("AuthRepo", "🔐 Starting Google Sign-In with token...")
         
         try {
             // LOGIN TIMEOUT: Increased to 30s for robustness
             val credential = com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)
+            android.util.Log.d("AuthRepo", "🔐 Got Firebase credential, signing in...")
+            
             val authResult = kotlinx.coroutines.withTimeout(30000) {
                 auth.signInWithCredential(credential).await()
             }
             
             val user = authResult.user ?: throw Exception("User is null")
             val uid = user.uid
+            val isNewUser = authResult.additionalUserInfo?.isNewUser ?: false
             
-            // Create minimal contractor immediately
-            val contractor = Contractor(
-                uid = uid,
-                contractorId = "", // Pending load
-                name = user.displayName ?: "Google User",
-                email = user.email ?: "",
-                phone = user.phoneNumber ?: "",
-                role = "contractor",
-                profilePhoto = user.photoUrl?.toString() ?: "",
-                createdAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
+            android.util.Log.d("AuthRepo", "🔐 Firebase auth success! UID: $uid, isNewUser: $isNewUser")
             
+            // Check if contractor profile exists in Firestore
+            val existingDoc = firestore.collection(CONTRACTORS_COLLECTION)
+                .document(uid)
+                .get()
+                .await()
+            
+            val contractor: Contractor
+            
+            if (existingDoc.exists()) {
+                // Existing user - load from Firestore
+                android.util.Log.d("AuthRepo", "🔐 Found existing contractor profile")
+                val contractorDto = existingDoc.toObject(ContractorDto::class.java)
+                    ?: throw Exception("Failed to parse contractor data")
+                contractor = contractorDto.toContractor()
+            } else {
+                // New user - create contractor profile in Firestore
+                android.util.Log.d("AuthRepo", "🔐 Creating new contractor profile...")
+                val contractorId = generateContractorId()
+                
+                contractor = Contractor(
+                    uid = uid,
+                    contractorId = contractorId,
+                    name = user.displayName ?: "Google User",
+                    email = user.email ?: "",
+                    phone = user.phoneNumber ?: "",
+                    role = "contractor",
+                    profilePhoto = user.photoUrl?.toString() ?: "",
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                )
+                
+                // Save to Firestore
+                firestore.collection(CONTRACTORS_COLLECTION)
+                    .document(uid)
+                    .set(contractor)
+                    .await()
+                
+                android.util.Log.d("AuthRepo", "🔐 New contractor profile saved to Firestore")
+            }
+            
+            android.util.Log.d("AuthRepo", "✅ Google Sign-In complete! Emitting Success...")
             emit(Resource.Success(contractor))
             
         } catch (e: com.google.firebase.FirebaseNetworkException) {

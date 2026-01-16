@@ -257,11 +257,12 @@ fun VoiceProjectScreen(
     
     val saveState by viewModel.saveProjectState.collectAsStateWithLifecycle()
     
-    // Handle save success
+    // Handle save success - navigate quickly
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
             speakStep(VoiceProjectStep.CONFIRM)
-            kotlinx.coroutines.delay(2000)
+            // Reduced delay - navigate faster while voice plays in background
+            kotlinx.coroutines.delay(800)
             onProjectCreated()
         }
     }
@@ -269,7 +270,7 @@ fun VoiceProjectScreen(
     // Auto-speak on step change
     LaunchedEffect(currentStep) {
         if (currentStep == VoiceProjectStep.WELCOME) {
-            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(200) // Reduced from 500ms
             speakStep(currentStep)
         }
     }

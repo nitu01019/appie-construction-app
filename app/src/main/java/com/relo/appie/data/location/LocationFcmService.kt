@@ -128,6 +128,7 @@ class LocationFcmService : FirebaseMessagingService() {
      * Handle location reminder
      * Shows notification to enable location sharing
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun handleLocationReminder(message: RemoteMessage) {
         android.util.Log.d(TAG, "🔔 Location reminder received")
         
@@ -141,6 +142,7 @@ class LocationFcmService : FirebaseMessagingService() {
     /**
      * Handle check-in reminder
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun handleCheckInReminder(message: RemoteMessage) {
         android.util.Log.d(TAG, "🔔 Check-in reminder received")
         
@@ -154,6 +156,7 @@ class LocationFcmService : FirebaseMessagingService() {
     /**
      * Save FCM token to Firestore for this user
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun saveTokenToFirestore(token: String) {
         // Implementation depends on your auth flow
         // This will be called from companion login/registration
@@ -244,6 +247,7 @@ class LocationFcmService : FirebaseMessagingService() {
          * Subscribe to location updates topic
          * Call when companion logs in
          */
+        @Suppress("UNUSED_PARAMETER")
         fun subscribeToLocationTopic(context: Context) {
             com.google.firebase.messaging.FirebaseMessaging.getInstance()
                 .subscribeToTopic(LocationConfig.FCM_LOCATION_TOPIC)

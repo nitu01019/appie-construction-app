@@ -1,3 +1,4 @@
+@file:Suppress("USELESS_CAST")
 package com.relo.appie.presentation.ui.location
 
 import androidx.lifecycle.ViewModel
@@ -67,9 +68,15 @@ class CompanionMapViewModel @Inject constructor(
     val uiState: StateFlow<CompanionMapUiState> = _uiState.asStateFlow()
     
     init {
+        // 🚀 FAST LOAD - Start both in parallel for faster initial render
         loadCompanionLocations()
         loadProjects()
     }
+    
+    /**
+     * Check if data is ready (for instant UI feedback)
+     */
+    fun isDataReady(): Boolean = !_uiState.value.isLoading && _uiState.value.companions.isNotEmpty()
     
     /**
      * Load all companion locations in real-time

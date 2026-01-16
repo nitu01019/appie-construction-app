@@ -46,7 +46,9 @@ class TestSpriteFrontendTests {
         val invalidEmails = listOf("", "test", "test@", "@domain.com")
         
         invalidEmails.forEach { email ->
-            val isValidEmail = email.contains("@") && email.substringAfter("@").contains(".")
+            val isValidEmail = email.contains("@") && 
+                email.substringBefore("@").isNotEmpty() && 
+                email.substringAfter("@").contains(".")
             assertFalse("$email should show error", isValidEmail)
         }
     }

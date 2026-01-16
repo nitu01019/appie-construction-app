@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -153,8 +154,11 @@ fun ProjectReportsScreen(
 private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
     val totalBudget = projectsData.sumOf { it.project.estimatedBudget }
     val totalExpenses = projectsData.sumOf { it.totalExpenses }
+    val totalIncome = projectsData.sumOf { it.totalIncome }
+    val cashBalance = totalIncome - totalExpenses
     val overallSavings = totalBudget - totalExpenses
     val isProfit = overallSavings >= 0
+    val isCashPositive = cashBalance >= 0
     
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -183,6 +187,7 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
                 )
             }
             
+            // First Row: Projects, Budget, Spent
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
@@ -204,9 +209,97 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
                 )
             }
             
+            // Second Row: Cash Received
+            if (totalIncome > 0) {
+                Divider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
+                
+                // Cash Received Card (Green)
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFE8F5E9)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = Color(0xFF2E7D32)
+                            )
+                            Column {
+                                Text(
+                                    text = "Total Cash Received",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                                Text(
+                                    text = "${projectsData.sumOf { it.incomes.size }} payments",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF558B2F)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "+₹${formatLargeAmount(totalIncome)}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2E7D32)
+                        )
+                    }
+                }
+                
+                // Cash Balance Card
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isCashPositive) Color(0xFFE3F2FD) else Color(0xFFFFEBEE)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                if (isCashPositive) Icons.Default.Wallet else Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (isCashPositive) Color(0xFF1976D2) else Error
+                            )
+                            Text(
+                                text = if (isCashPositive) "Cash Balance" else "Cash Shortage",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCashPositive) Color(0xFF1976D2) else Error
+                            )
+                        }
+                        Text(
+                            text = "₹${formatLargeAmount(kotlin.math.abs(cashBalance))}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCashPositive) Color(0xFF1976D2) else Error
+                        )
+                    }
+                }
+            }
+            
             Divider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
             
-            // Profit/Loss Indicator
+            // Budget Profit/Loss Indicator
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = if (isProfit) Success.copy(alpha = 0.15f) else Error.copy(alpha = 0.15f)
@@ -229,7 +322,7 @@ private fun OverallSummaryCard(projectsData: List<ProjectWithExpenses>) {
                             tint = if (isProfit) Success else Error
                         )
                         Text(
-                            text = if (isProfit) "Overall Profit" else "Overall Loss",
+                            text = if (isProfit) "Budget Savings" else "Budget Overrun",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isProfit) Success else Error
@@ -276,8 +369,11 @@ private fun ProjectReportCard(projectData: ProjectWithExpenses) {
     
     val budget = projectData.project.estimatedBudget
     val spent = projectData.totalExpenses
+    val income = projectData.totalIncome
+    val cashBalance = projectData.cashBalance
     val remaining = budget - spent
     val isUnderBudget = remaining >= 0
+    val isCashPositive = cashBalance >= 0
     val percentageUsed = if (budget > 0) (spent / budget * 100).coerceIn(0.0, 150.0) else 0.0
     
     Card(
@@ -301,11 +397,22 @@ private fun ProjectReportCard(projectData: ProjectWithExpenses) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "${projectData.expenses.size} expenses",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "${projectData.expenses.size} expenses",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (projectData.incomes.isNotEmpty()) {
+                            Text(
+                                text = "• ${projectData.incomes.size} payments",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF2E7D32)
+                            )
+                        }
+                    }
                 }
                 
                 // Status Badge
@@ -364,6 +471,78 @@ private fun ProjectReportCard(projectData: ProjectWithExpenses) {
                                     else -> Success
                                 }
                             )
+                    )
+                }
+            }
+            
+            // Cash Received & Balance Row (if has income)
+            if (income > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFE8F5E9))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color(0xFF2E7D32),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Cash Received",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF2E7D32)
+                        )
+                    }
+                    Text(
+                        text = "+₹${formatLargeAmount(income)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF2E7D32)
+                    )
+                }
+                
+                // Cash Balance
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isCashPositive) Color(0xFFE3F2FD) else Color(0xFFFFEBEE))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            if (isCashPositive) Icons.Default.Wallet else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (isCashPositive) Color(0xFF1976D2) else Error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (isCashPositive) "Cash Balance" else "Cash Shortage",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isCashPositive) Color(0xFF1976D2) else Error
+                        )
+                    }
+                    Text(
+                        text = "₹${formatLargeAmount(kotlin.math.abs(cashBalance))}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isCashPositive) Color(0xFF1976D2) else Error
                     )
                 }
             }
@@ -552,11 +731,15 @@ private fun formatLargeAmount(amount: Double): String {
 }
 
 /**
- * Data class to hold project with its expenses
+ * Data class to hold project with its expenses AND income
+ * Provides complete financial picture per project
  */
 data class ProjectWithExpenses(
     val project: Project,
     val expenses: List<Expense>,
+    val incomes: List<com.relo.appie.domain.model.Income> = emptyList(),
     val totalExpenses: Double,
+    val totalIncome: Double = 0.0,
+    val cashBalance: Double = 0.0,  // totalIncome - totalExpenses
     val categoryBreakdown: Map<ExpenseCategory, Double>
 )

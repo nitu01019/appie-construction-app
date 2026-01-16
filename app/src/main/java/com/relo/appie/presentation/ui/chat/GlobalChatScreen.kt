@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -41,8 +43,20 @@ import com.relo.appie.presentation.theme.DeepPurple
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
+import com.relo.appie.presentation.components.ChatMessagesSkeleton
+import com.relo.appie.presentation.components.MessageStatusIcon
+import com.relo.appie.presentation.components.TypingIndicator
+import com.relo.appie.presentation.components.rememberThemeColors
+import com.relo.appie.presentation.components.selection.*
+import com.relo.appie.data.local.preferences.ChatThemePreferences
+import com.relo.appie.data.local.preferences.ChatThemes
+import com.relo.appie.data.local.preferences.ChatMutePreferences
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import kotlinx.coroutines.launch
 
-// WhatsApp Colors
+// WhatsApp Colors (fallback defaults)
 private val WhatsAppGreen = Color(0xFF075E54)
 private val WhatsAppLightGreen = Color(0xFF25D366)
 private val WhatsAppChatBg = Color(0xFFECE5DD)
@@ -60,14 +74,82 @@ private val WhatsAppSentBubble = Color(0xFFDCF8C6)
 @Composable
 fun GlobalChatScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToChatTheme: () -> Unit = {},  // Navigate to theme screen (global theme)
     viewModel: GlobalChatViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    // OPTIMIZATION: Lifecycle-aware state collection - stops listening when screen not visible
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    
+    // OPTIMIZATION: Remember list state for scroll position preservation
     val listState = rememberLazyListState()
     val context = LocalContext.current
     
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    // THEME: Load global chat theme
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    val chatThemePreferences = remember { ChatThemePreferences(context) }
+    val currentTheme by chatThemePreferences.globalTheme.collectAsState(initial = ChatThemes.DEFAULT)
+    val themeColors = rememberThemeColors(currentTheme)
+    
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    // MUTE: Load mute preferences for global chat
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    val chatMutePreferences = remember { ChatMutePreferences(context) }
+    val isGlobalChatMuted by chatMutePreferences.isGlobalChatMuted().collectAsState(initial = false)
+    val coroutineScope = rememberCoroutineScope()
+    
+    // State for mute duration dialog
+    var showMuteDialog by remember { mutableStateOf(false) }
+    
     // State for attachment menu
     var showAttachmentMenu by remember { mutableStateOf(false) }
+    
+    // State for 3-dots dropdown menu
+    var showOptionsMenu by remember { mutableStateOf(false) }
+    
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    // MESSAGE SELECTION MODE - WhatsApp-style multi-select
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    val selectionManager = rememberMessageSelectionManager()
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showMessageInfoDialog by remember { mutableStateOf(false) }
+    
+    // Clipboard manager for copy functionality
+    val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    
+    // Selection action callbacks
+    val selectionCallbacks = remember(selectionManager) {
+        SelectionActionCallbacks(
+            onClose = { selectionManager.clearSelection() },
+            onReply = {
+                Toast.makeText(context, "Reply coming soon", Toast.LENGTH_SHORT).show()
+                selectionManager.clearSelection()
+            },
+            onStar = {
+                Toast.makeText(context, "Star coming soon", Toast.LENGTH_SHORT).show()
+                selectionManager.clearSelection()
+            },
+            onDelete = { showDeleteDialog = true },
+            onForward = {
+                Toast.makeText(context, "Forward coming soon", Toast.LENGTH_SHORT).show()
+                selectionManager.clearSelection()
+            },
+            onCopy = {
+                val textToCopy = selectionManager.getSimpleText()
+                if (textToCopy.isNotEmpty()) {
+                    val clip = ClipData.newPlainText("message", textToCopy)
+                    clipboardManager.setPrimaryClip(clip)
+                    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                }
+                selectionManager.clearSelection()
+            },
+            onInfo = { showMessageInfoDialog = true },
+            onPin = {
+                Toast.makeText(context, "Pin coming soon", Toast.LENGTH_SHORT).show()
+                selectionManager.clearSelection()
+            }
+        )
+    }
     
     // Camera permission
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
@@ -126,72 +208,165 @@ fun GlobalChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(WhatsAppChatBg)
+            .background(themeColors.backgroundColor) // THEMED
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
             .imePadding() // This makes keyboard push the input bar up
     ) {
-        // Top App Bar
-        Surface(
-            color = WhatsAppGreen,
-            shadowElevation = 4.dp
+        // Top App Bar - Animated between normal and selection mode
+        AnimatedSelectionActionBar(
+            isSelectionMode = selectionManager.isSelectionMode,
+            selectedCount = selectionManager.selectedCount,
+            canReply = selectionManager.selectedCount == 1,
+            canDelete = true,
+            canCopy = selectionManager.selectedMessages.any { !it.text.isNullOrEmpty() },
+            callbacks = selectionCallbacks,
+            backgroundColor = themeColors.accentColor,
+            contentColor = Color.White
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Normal top bar (when not in selection mode)
+            Surface(
+                color = themeColors.accentColor, // THEMED
+                shadowElevation = 4.dp
             ) {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        Icons.Default.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White
-                    )
-                }
-                
-                // Group icon
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(WhatsAppLightGreen),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Default.Groups,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                
-                Spacer(modifier = Modifier.width(12.dp))
-                
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "All Companions",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                    Text(
-                        "Broadcast to all",
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1
-                    )
-                }
-                
-                IconButton(onClick = { /* Video call */ }) {
-                    Icon(Icons.Default.VideoCall, "Video Call", tint = Color.White)
-                }
-                IconButton(onClick = { /* Voice call */ }) {
-                    Icon(Icons.Default.Call, "Call", tint = Color.White)
-                }
-                IconButton(onClick = { /* More options */ }) {
-                    Icon(Icons.Default.MoreVert, "More", tint = Color.White)
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            Icons.Default.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White
+                        )
+                    }
+                    
+                    // Group icon
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(themeColors.accentColorLight), // THEMED
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Groups,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    
+                    Spacer(modifier = Modifier.width(12.dp))
+                    
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "All Companions",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Text(
+                            "Broadcast to all",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+                    
+                    IconButton(onClick = { /* Video call */ }) {
+                        Icon(Icons.Default.VideoCall, "Video Call", tint = Color.White)
+                    }
+                    IconButton(onClick = { /* Voice call */ }) {
+                        Icon(Icons.Default.Call, "Call", tint = Color.White)
+                    }
+                    
+                    // 3-dots menu with WhatsApp-style options
+                    Box {
+                        IconButton(onClick = { showOptionsMenu = true }) {
+                            Icon(Icons.Default.MoreVert, "More", tint = Color.White)
+                        }
+                        
+                        DropdownMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Group info") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    // TODO: Navigate to group info
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Search") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    // TODO: Open search
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { 
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (isGlobalChatMuted) "Unmute notifications" else "Mute notifications")
+                                        if (isGlobalChatMuted) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(
+                                                Icons.Default.VolumeOff,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = Color.Gray
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    if (isGlobalChatMuted) {
+                                        // Unmute directly
+                                        coroutineScope.launch {
+                                            chatMutePreferences.unmuteGlobalChat()
+                                            Toast.makeText(context, "Notifications unmuted", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        // Show mute duration dialog
+                                        showMuteDialog = true
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Disappearing messages") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    Toast.makeText(context, "Coming soon", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Chat theme") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onNavigateToChatTheme()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("More") },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    // TODO: Show more options
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -203,10 +378,8 @@ fun GlobalChatScreen(
                 .fillMaxWidth()
         ) {
             if (uiState.isLoading && uiState.messages.isEmpty()) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                    color = WhatsAppGreen
-                )
+                // Show skeleton loading for chat messages (cache-first, only shows briefly on first load)
+                ChatMessagesSkeleton(messageCount = 8)
             } else if (uiState.messages.isEmpty()) {
                 // Empty state
                 Column(
@@ -237,6 +410,16 @@ fun GlobalChatScreen(
                     )
                 }
             } else {
+                // ═══════════════════════════════════════════════════════════════════════
+                // OPTIMIZED: Pre-compute visible messages outside LazyColumn
+                // This prevents recomputation on every scroll frame
+                // ═══════════════════════════════════════════════════════════════════════
+                val visibleMessages = remember(uiState.messages, uiState.currentUserId) {
+                    uiState.messages
+                        .filter { it.isVisibleTo(uiState.currentUserId) }
+                        .reversed()
+                }
+                
                 // Reversed LazyColumn - newest messages at bottom, anchored to input bar
                 LazyColumn(
                     state = listState,
@@ -244,13 +427,28 @@ fun GlobalChatScreen(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Reverse the list so newest is first (appears at bottom due to reverseLayout)
-                    items(uiState.messages.reversed(), key = { it.messageId }) { message ->
-                        GlobalMessageBubble(
+                    items(
+                        items = visibleMessages, 
+                        key = { it.messageId },
+                        contentType = { it.type } // Helps with item reuse
+                    ) { message ->
+                        // Wrap with selectable wrapper for long-press selection
+                        SelectableMessageWrapper(
                             message = message,
-                            currentUserId = uiState.currentUserId,
-                            senderName = message.senderName.ifEmpty { "Companion" }
-                        )
+                            selectionManager = selectionManager,
+                            selectionHighlightColor = themeColors.accentColorLight.copy(alpha = 0.2f)
+                        ) {
+                            GlobalMessageBubble(
+                                message = message,
+                                currentUserId = uiState.currentUserId,
+                                senderName = message.senderName.ifEmpty { "Companion" },
+                                sentBubbleColor = themeColors.sentBubbleColor,
+                                receivedBubbleColor = themeColors.receivedBubbleColor,
+                                textOnSent = themeColors.textOnSent,
+                                textOnReceived = themeColors.textOnReceived,
+                                accentColor = themeColors.accentColor
+                            )
+                        }
                     }
                 }
             }
@@ -322,28 +520,20 @@ fun GlobalChatScreen(
             }
         }
         
-        // Typing indicator - shows "X is typing..." just above input bar
-        // WhatsApp-style: minimal, appears/disappears smoothly
+        // Typing indicator - shows animated dots + "X is typing..." just above input bar
+        // WhatsApp-style: animated bouncing dots with smooth appear/disappear
         androidx.compose.animation.AnimatedVisibility(
             visible = uiState.typingText != null,
             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(WhatsAppChatBg)
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Typing animation dots
-                Text(
-                    text = uiState.typingText ?: "",
-                    fontSize = 12.sp,
-                    color = WhatsAppGreen,
-                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                )
-            }
+            TypingIndicator(
+                typingText = uiState.typingText ?: "",
+                modifier = Modifier.background(themeColors.backgroundColor), // THEMED
+                bubbleColor = themeColors.receivedBubbleColor, // THEMED
+                dotColor = themeColors.accentColorLight, // THEMED
+                textColor = themeColors.accentColor // THEMED
+            )
         }
         
         // WhatsApp-style Input Bar - fixed at bottom
@@ -383,6 +573,131 @@ fun GlobalChatScreen(
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .background(WhatsAppChatBg)
+        )
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    // DIALOGS - Delete confirmation and Message info
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    
+    // Delete confirmation dialog
+    if (showDeleteDialog) {
+        val canDeleteForEveryone = selectionManager.selectedMessages.all { 
+            it.senderId == uiState.currentUserId 
+        }
+        
+        DeleteConfirmationDialog(
+            selectedCount = selectionManager.selectedCount,
+            canDeleteForEveryone = canDeleteForEveryone,
+            onDismiss = { showDeleteDialog = false },
+            onDeleteForMe = {
+                Toast.makeText(context, "Deleted ${selectionManager.selectedCount} message(s)", Toast.LENGTH_SHORT).show()
+                showDeleteDialog = false
+                selectionManager.clearSelection()
+            },
+            onDeleteForEveryone = {
+                Toast.makeText(context, "Deleted ${selectionManager.selectedCount} message(s) for everyone", Toast.LENGTH_SHORT).show()
+                showDeleteDialog = false
+                selectionManager.clearSelection()
+            }
+        )
+    }
+    
+    // Message info dialog
+    if (showMessageInfoDialog && selectionManager.selectedMessages.isNotEmpty()) {
+        val selectedMessage = selectionManager.selectedMessages.first()
+        
+        MessageInfoDialog(
+            senderName = selectedMessage.senderName,
+            timestamp = selectedMessage.timestamp,
+            status = selectedMessage.status.name,
+            onDismiss = {
+                showMessageInfoDialog = false
+                selectionManager.clearSelection()
+            }
+        )
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    // MUTE DURATION DIALOG - WhatsApp-style mute options
+    // ═══════════════════════════════════════════════════════════════════════════════════
+    if (showMuteDialog) {
+        AlertDialog(
+            onDismissRequest = { showMuteDialog = false },
+            icon = {
+                Icon(
+                    Icons.Default.NotificationsOff,
+                    contentDescription = null,
+                    tint = WhatsAppGreen
+                )
+            },
+            title = {
+                Text(
+                    "Mute notifications",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Choose how long to mute notifications for this chat",
+                        color = Color.Gray
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    // Mute duration options
+                    ChatMutePreferences.MuteDuration.values().forEach { duration ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    coroutineScope.launch {
+                                        chatMutePreferences.muteGlobalChat(duration)
+                                        showMuteDialog = false
+                                        Toast.makeText(
+                                            context,
+                                            "Muted for ${duration.displayName}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                            color = Color(0xFFF5F5F5)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    when (duration) {
+                                        ChatMutePreferences.MuteDuration.EIGHT_HOURS -> Icons.Default.Schedule
+                                        ChatMutePreferences.MuteDuration.ONE_WEEK -> Icons.Default.DateRange
+                                        ChatMutePreferences.MuteDuration.ALWAYS -> Icons.Default.NotificationsOff
+                                    },
+                                    contentDescription = null,
+                                    tint = WhatsAppGreen,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Text(
+                                    duration.displayName,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showMuteDialog = false }) {
+                    Text("Cancel", color = WhatsAppGreen)
+                }
+            }
         )
     }
 }
@@ -554,30 +869,47 @@ private fun AttachmentOption(
 /**
  * Message bubble for global chat
  * Shows sender name if not from current user
+ * THEMED: Accepts theme colors for customization
  */
 @Composable
 fun GlobalMessageBubble(
     message: Message,
     currentUserId: String,
-    senderName: String
+    senderName: String,
+    sentBubbleColor: Color = WhatsAppSentBubble,
+    receivedBubbleColor: Color = Color.White,
+    textOnSent: Color = Color.Black,
+    textOnReceived: Color = Color.Black,
+    accentColor: Color = DeepPurple
 ) {
-    val isMe = message.senderId == currentUserId
-    
-    val bubbleColor = if (isMe) WhatsAppSentBubble else Color.White
-    val textColor = DeepNavy
-    
-    val statusIcon = when (message.status) {
-        MessageStatus.PENDING -> "🕓"
-        MessageStatus.SENDING -> "⏳"
-        MessageStatus.SENT -> "✓"
-        MessageStatus.DELIVERED -> "✓✓"
-        MessageStatus.READ -> "✓✓"
-        MessageStatus.FAILED -> "❌"
+    // ═══════════════════════════════════════════════════════════════════════
+    // OPTIMIZED: Use remember for values that don't change per message
+    // This prevents recalculation on every recomposition during scrolling
+    // ═══════════════════════════════════════════════════════════════════════
+    val isMe = remember(message.senderId, currentUserId) { 
+        message.senderId == currentUserId 
     }
     
-    val statusColor = when (message.status) {
-        MessageStatus.READ -> Color(0xFF53BDEB)
-        else -> Color.Gray
+    // Check if message is deleted for everyone - show placeholder
+    val isDeletedForEveryone = remember(message.deletedForEveryoneAt, message.deletedAt) {
+        message.shouldShowDeletedPlaceholder()
+    }
+    
+    // Deleted message styling - memoized with theme colors
+    val bubbleColor = remember(isDeletedForEveryone, isMe, sentBubbleColor, receivedBubbleColor) {
+        when {
+            isDeletedForEveryone -> Color.Gray.copy(alpha = 0.1f)
+            isMe -> sentBubbleColor
+            else -> receivedBubbleColor
+        }
+    }
+    val textColor = remember(isDeletedForEveryone, isMe, textOnSent, textOnReceived) {
+        if (isDeletedForEveryone) Color.Gray else if (isMe) textOnSent else textOnReceived
+    }
+    
+    // Pre-compute formatted time
+    val formattedTime = remember(message.timestamp) {
+        formatTime(message.timestamp)
     }
 
     Box(
@@ -604,13 +936,35 @@ fun GlobalMessageBubble(
                         text = senderName,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = DeepPurple,
+                        color = accentColor, // THEMED
                         fontSize = 12.sp
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                 }
                 
-                when (message.type) {
+                // ═══════════════════════════════════════════════════════════════════
+                // DELETED MESSAGE - Show placeholder instead of content
+                // ═══════════════════════════════════════════════════════════════════
+                if (isDeletedForEveryone) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Block,
+                            contentDescription = "Deleted",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "This message was deleted",
+                            color = Color.Gray,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                        )
+                    }
+                } else when (message.type) {
                     MessageType.TEXT -> {
                         Text(
                             text = message.text ?: "",
@@ -684,18 +1038,16 @@ fun GlobalMessageBubble(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = formatTime(message.timestamp),
+                        text = formattedTime,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.Gray,
                         fontSize = 11.sp
                     )
                     if (isMe) {
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = statusIcon,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusColor,
-                            fontSize = 11.sp
+                        MessageStatusIcon(
+                            status = message.status,
+                            size = 16.dp
                         )
                     }
                 }
@@ -704,8 +1056,12 @@ fun GlobalMessageBubble(
     }
 }
 
+// Memoized SimpleDateFormat for performance
+private val timeFormatter by lazy { 
+    SimpleDateFormat("HH:mm", Locale.getDefault()) 
+}
+
 private fun formatTime(timestamp: Long): String {
     if (timestamp == 0L) return ""
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return sdf.format(Date(timestamp))
+    return timeFormatter.format(Date(timestamp))
 }

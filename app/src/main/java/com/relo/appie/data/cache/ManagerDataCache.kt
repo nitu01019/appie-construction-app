@@ -1,6 +1,7 @@
 package com.relo.appie.data.cache
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.relo.appie.domain.model.DashboardData
 import com.relo.appie.domain.model.Project
@@ -112,12 +113,21 @@ class ManagerDataCache @Inject constructor(
     private var currentContractorId: String? = null
     
     // ═══════════════════════════════════════════════════════════════════════════════
+    // REAL-TIME LISTENERS - Auto-update when Firestore data changes
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    private var workersListener: ListenerRegistration? = null
+    private var projectsListener: ListenerRegistration? = null
+    private var workersLegacyListener: ListenerRegistration? = null
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
     // PUBLIC API - Use these in ViewModels
     // ═══════════════════════════════════════════════════════════════════════════════
     
     /**
      * Initialize cache for a contractor - call after login
      * Preloads ALL data in parallel for instant access
+     * Also sets up REAL-TIME listeners for auto-updates!
      * 
      * @param contractorId The logged-in contractor's ID
      */
@@ -134,6 +144,176 @@ class ManagerDataCache @Inject constructor(
         cacheScope.launch {
             preloadAllData(contractorId)
         }
+        
+        // Setup real-time listeners for auto-updates
+        setupRealtimeListeners(contractorId)
+    }
+    
+    /**
+     * Setup real-time Firestore listeners for auto-updating dashboard
+     * When workers check-in/out or projects change, UI updates automatically!
+     */
+    private fun setupRealtimeListeners(contractorId: String) {
+        // Remove existing listeners first
+        removeRealtimeListeners()
+        
+        android.util.Log.d("ManagerDataCache", "🔄 Setting up real-time listeners for: $contractorId")
+        
+        // Real-time listener for workers (contractorId field)
+        workersListener = firestore.collection("workers")
+            .whereEqualTo("contractorId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.e("ManagerDataCache", "Workers listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    android.util.Log.d("ManagerDataCache", "🔄 Workers updated (contractorId): ${snapshot.documents.size}")
+                    cacheScope.launch {
+                        handleWorkersUpdate(contractorId)
+                    }
+                }
+            }
+        
+        // Real-time listener for workers (legacy userId field)
+        workersLegacyListener = firestore.collection("workers")
+            .whereEqualTo("userId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                
+                if (snapshot != null && snapshot.documents.isNotEmpty()) {
+                    android.util.Log.d("ManagerDataCache", "🔄 Workers updated (userId): ${snapshot.documents.size}")
+                    cacheScope.launch {
+                        handleWorkersUpdate(contractorId)
+                    }
+                }
+            }
+        
+        // Real-time listener for projects
+        projectsListener = firestore.collection("projects")
+            .whereEqualTo("userId", contractorId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.e("ManagerDataCache", "Projects listener error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                
+                if (snapshot != null) {
+                    android.util.Log.d("ManagerDataCache", "🔄 Projects updated: ${snapshot.documents.size}")
+                    cacheScope.launch {
+                        handleProjectsUpdate(contractorId)
+                    }
+                }
+            }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // DEBOUNCE: Prevent rapid-fire updates from causing UI flickering
+    // ═══════════════════════════════════════════════════════════════════════════
+    private var lastWorkersUpdateTime = 0L
+    private var lastProjectsUpdateTime = 0L
+    private val UPDATE_DEBOUNCE_MS = 2000L // 2 seconds debounce
+    
+    /**
+     * Handle workers collection update - refresh worker data and recompute dashboard
+     * 
+     * ⚠️ DEBOUNCED: Prevents rapid updates when location fields change frequently.
+     * The issue was: location updates were triggering this listener repeatedly,
+     * causing the "Recent Activity" section to flicker continuously.
+     */
+    private suspend fun handleWorkersUpdate(contractorId: String) {
+        val now = System.currentTimeMillis()
+        
+        // DEBOUNCE: Skip if last update was less than 2 seconds ago
+        if (now - lastWorkersUpdateTime < UPDATE_DEBOUNCE_MS) {
+            android.util.Log.d("ManagerDataCache", "⏭️ Workers update DEBOUNCED (last update ${now - lastWorkersUpdateTime}ms ago)")
+            return
+        }
+        lastWorkersUpdateTime = now
+        
+        try {
+            val workers = fetchWorkers(contractorId, Source.SERVER)
+            mutex.withLock {
+                // Only update if data actually changed (compare by relevant fields, not location)
+                val oldWorkerIds = cachedWorkers?.map { it.workerId }?.toSet() ?: emptySet()
+                val newWorkerIds = workers.map { it.workerId }.toSet()
+                val oldActiveCount = cachedWorkers?.count { it.status == WorkerStatus.ACTIVE } ?: 0
+                val newActiveCount = workers.count { it.status == WorkerStatus.ACTIVE }
+                
+                // Only trigger UI update if something meaningful changed (worker added/removed or status changed)
+                if (oldWorkerIds != newWorkerIds || oldActiveCount != newActiveCount) {
+                    cachedWorkers = workers
+                    workersCacheTime = System.currentTimeMillis()
+                    _preRenderedWorkers.value = workers
+                    recomputeDashboard()
+                    android.util.Log.d("ManagerDataCache", "✅ Workers auto-refreshed: ${workers.size} workers (meaningful change detected)")
+                } else {
+                    // Still update cache but don't trigger UI re-render
+                    cachedWorkers = workers
+                    workersCacheTime = System.currentTimeMillis()
+                    android.util.Log.d("ManagerDataCache", "📦 Workers cache updated silently (only location changed)")
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ManagerDataCache", "Workers auto-refresh failed: ${e.message}")
+        }
+    }
+    
+    /**
+     * Handle projects collection update - refresh project data and recompute dashboard
+     * 
+     * ⚠️ DEBOUNCED: Prevents rapid updates from causing UI flickering.
+     */
+    private suspend fun handleProjectsUpdate(contractorId: String) {
+        val now = System.currentTimeMillis()
+        
+        // DEBOUNCE: Skip if last update was less than 2 seconds ago
+        if (now - lastProjectsUpdateTime < UPDATE_DEBOUNCE_MS) {
+            android.util.Log.d("ManagerDataCache", "⏭️ Projects update DEBOUNCED (last update ${now - lastProjectsUpdateTime}ms ago)")
+            return
+        }
+        lastProjectsUpdateTime = now
+        
+        try {
+            val projects = fetchProjects(contractorId, Source.SERVER)
+            mutex.withLock {
+                // Only update if data actually changed
+                val oldProjectIds = cachedProjects?.map { it.projectId }?.toSet() ?: emptySet()
+                val newProjectIds = projects.map { it.projectId }.toSet()
+                val oldActiveCount = cachedProjects?.count { it.status == ProjectStatus.ONGOING } ?: 0
+                val newActiveCount = projects.count { it.status == ProjectStatus.ONGOING }
+                
+                // Only trigger UI update if something meaningful changed
+                if (oldProjectIds != newProjectIds || oldActiveCount != newActiveCount) {
+                    cachedProjects = projects
+                    projectsCacheTime = System.currentTimeMillis()
+                    _preRenderedProjects.value = projects
+                    recomputeDashboard()
+                    android.util.Log.d("ManagerDataCache", "✅ Projects auto-refreshed: ${projects.size} projects (meaningful change detected)")
+                } else {
+                    // Still update cache but don't trigger UI re-render
+                    cachedProjects = projects
+                    projectsCacheTime = System.currentTimeMillis()
+                    android.util.Log.d("ManagerDataCache", "📦 Projects cache updated silently (no meaningful change)")
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ManagerDataCache", "Projects auto-refresh failed: ${e.message}")
+        }
+    }
+    
+    /**
+     * Remove all real-time listeners - call on logout or when switching users
+     */
+    private fun removeRealtimeListeners() {
+        workersListener?.remove()
+        workersLegacyListener?.remove()
+        projectsListener?.remove()
+        workersListener = null
+        workersLegacyListener = null
+        projectsListener = null
+        android.util.Log.d("ManagerDataCache", "🛑 Real-time listeners removed")
     }
     
     /**
@@ -242,8 +422,12 @@ class ManagerDataCache @Inject constructor(
     
     /**
      * Clear all caches - call on logout
+     * Also removes all real-time listeners to prevent memory leaks
      */
     fun clearAll() {
+        // Remove real-time listeners first
+        removeRealtimeListeners()
+        
         cacheScope.launch {
             mutex.withLock {
                 cachedProjects = null
@@ -349,18 +533,68 @@ class ManagerDataCache @Inject constructor(
     
     /**
      * Fetch workers with source control
+     * 
+     * IMPORTANT: Queries BOTH contractorId (new) and userId (legacy) fields
+     * to ensure all workers are found regardless of when they were added.
      */
     private suspend fun fetchWorkers(contractorId: String, source: Source = Source.DEFAULT): List<Worker> {
         return try {
-            val snapshot = firestore.collection("workers")
+            // Query by contractorId (primary/new field)
+            val contractorIdSnapshot = firestore.collection("workers")
                 .whereEqualTo("contractorId", contractorId)
                 .get(source)
                 .await()
             
-            snapshot.documents.mapNotNull { doc ->
-                doc.toObject(Worker::class.java)?.copy(workerId = doc.id)
+            val workersByContractorId = contractorIdSnapshot.documents.mapNotNull { doc ->
+                try {
+                    doc.toObject(Worker::class.java)?.copy(workerId = doc.id)
+                } catch (e: Exception) {
+                    // Safe fallback for deserialization errors
+                    val data = doc.data ?: return@mapNotNull null
+                    Worker(
+                        workerId = doc.id,
+                        contractorId = data["contractorId"] as? String ?: "",
+                        userId = data["userId"] as? String ?: "",
+                        name = data["name"] as? String ?: "Unknown",
+                        phone = data["phone"] as? String ?: "",
+                        address = data["address"] as? String ?: "",
+                        dailyWage = (data["dailyWage"] as? Number)?.toDouble() ?: 0.0
+                    )
+                }
             }
+            
+            // Also query by userId (legacy/fallback field) for backward compatibility
+            val userIdSnapshot = firestore.collection("workers")
+                .whereEqualTo("userId", contractorId)
+                .get(source)
+                .await()
+            
+            val workersByUserId = userIdSnapshot.documents.mapNotNull { doc ->
+                try {
+                    doc.toObject(Worker::class.java)?.copy(workerId = doc.id)
+                } catch (e: Exception) {
+                    val data = doc.data ?: return@mapNotNull null
+                    Worker(
+                        workerId = doc.id,
+                        contractorId = data["contractorId"] as? String ?: "",
+                        userId = data["userId"] as? String ?: "",
+                        name = data["name"] as? String ?: "Unknown",
+                        phone = data["phone"] as? String ?: "",
+                        address = data["address"] as? String ?: "",
+                        dailyWage = (data["dailyWage"] as? Number)?.toDouble() ?: 0.0
+                    )
+                }
+            }
+            
+            // Combine and deduplicate by workerId
+            val allWorkers = (workersByContractorId + workersByUserId)
+                .distinctBy { it.workerId }
+            
+            android.util.Log.d("ManagerDataCache", "Fetched ${allWorkers.size} workers (contractorId: ${workersByContractorId.size}, userId: ${workersByUserId.size})")
+            
+            allWorkers
         } catch (e: Exception) {
+            android.util.Log.e("ManagerDataCache", "fetchWorkers failed: ${e.message}")
             cachedWorkers ?: emptyList()
         }
     }
@@ -387,15 +621,23 @@ class ManagerDataCache @Inject constructor(
     /**
      * Recompute dashboard from cached data - NO network calls
      * This is the "pre-rendering" - compute once, display instantly
+     * 
+     * IMPORTANT: "Running Projects" = PLANNING + ONGOING (all active, non-completed projects)
+     * Projects are only COMPLETED when the "Complete" button is explicitly pressed.
      */
     private fun recomputeDashboard() {
         val projects = cachedProjects ?: emptyList()
         val workers = cachedWorkers ?: emptyList()
         val expenses = cachedExpenses ?: 0.0
         
+        // Active/Running projects = PLANNING + ONGOING (not ON_HOLD, CANCELLED, or COMPLETED)
+        val activeProjectCount = projects.count { 
+            it.status == ProjectStatus.PLANNING || it.status == ProjectStatus.ONGOING 
+        }
+        
         val dashboard = PreRenderedDashboard(
             totalProjects = projects.size,
-            runningProjects = projects.count { it.status == ProjectStatus.ONGOING },
+            runningProjects = activeProjectCount,
             completedProjects = projects.count { it.status == ProjectStatus.COMPLETED },
             totalWorkers = workers.size,
             activeWorkers = workers.count { it.status == WorkerStatus.ACTIVE },

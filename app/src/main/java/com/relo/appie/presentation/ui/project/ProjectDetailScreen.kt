@@ -1,3 +1,4 @@
+@file:Suppress("UNUSED_PARAMETER")
 package com.relo.appie.presentation.ui.project
 
 import androidx.compose.animation.core.*
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.relo.appie.domain.model.Expense
 import com.relo.appie.domain.model.ExpenseCategory
+import com.relo.appie.domain.model.Income
 import com.relo.appie.domain.model.Message
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.UiState
@@ -39,16 +41,33 @@ import com.relo.appie.domain.model.displayName
 import com.relo.appie.domain.model.icon
 import com.relo.appie.domain.model.ProjectSummary
 import com.relo.appie.domain.model.ProjectStatus
+import com.relo.appie.domain.model.IncomeSource
 import com.relo.appie.presentation.components.InlineLoading
 import com.relo.appie.presentation.components.LoadingAnimation
+import com.relo.appie.presentation.components.ProjectDetailSkeleton
 import com.relo.appie.presentation.theme.Success
 import com.relo.appie.presentation.theme.Error
 import com.relo.appie.util.PdfGenerator
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.core.tween
 import java.text.SimpleDateFormat
 import java.util.*
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
- * ProjectDetailScreen - Project overview with expenses and cost tracking
+ * ProjectDetailScreen - Project overview with expenses, income and cost tracking
+ * 
+ * Shows complete financial picture:
+ * - Budget and expenses (money going out)
+ * - Cash received from client (money coming in)
+ * - Balance tracking
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,9 +76,12 @@ fun ProjectDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToAddExpense: (String) -> Unit,
     onNavigateToVoiceExpense: (String) -> Unit,
+    onNavigateToAddIncome: (String) -> Unit = {},
     onNavigateToProjectChat: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onNavigateToWorkerCountSummary: (String, String) -> Unit = { _, _ -> },
     viewModel: ProjectViewModel = hiltViewModel(),
-    expenseViewModel: com.relo.appie.presentation.ui.expense.ExpenseViewModel = hiltViewModel()
+    expenseViewModel: com.relo.appie.presentation.ui.expense.ExpenseViewModel = hiltViewModel(),
+    incomeViewModel: com.relo.appie.presentation.ui.income.IncomeViewModel = hiltViewModel()
 ) {
     val accountingState by viewModel.projectAccountingState.collectAsStateWithLifecycle()
     val deleteExpenseState by expenseViewModel.deleteExpenseState.collectAsStateWithLifecycle()
@@ -68,6 +90,18 @@ fun ProjectDetailScreen(
     var showCompleteConfirmDialog by remember { mutableStateOf(false) }
     var showCompletionSummary by remember { mutableStateOf(false) }
     var completionSummaryData by remember { mutableStateOf<ProjectSummary?>(null) }
+    var isGeneratingPdf by remember { mutableStateOf(false) }
+    
+    // Export dialog states
+    var showExportDialog by remember { mutableStateOf(false) }
+    var managerName by remember { mutableStateOf("") }
+    var selectedExportType by remember { mutableStateOf("pdf") } // "pdf" or "png"
+    
+    val context = LocalContext.current
+    
+    // 🚀 LANDSCAPE MODE DETECTION
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     
     // Load project and expenses reactively
     LaunchedEffect(projectId) {
@@ -132,18 +166,251 @@ fun ProjectDetailScreen(
         )
     }
     
-    // Animation for FABs
-    val infiniteTransition = rememberInfiniteTransition(label = "fab_glow")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
-    )
-
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // EXPORT REPORT BOTTOM SHEET - Manager Consent Form
+    // ═══════════════════════════════════════════════════════════════════════════════
+    if (showExportDialog && accountingState is UiState.Success) {
+        val data = (accountingState as UiState.Success<ProjectWithAccounting>).data
+        val isComplete = data.project.status == ProjectStatus.COMPLETED
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        
+        ModalBottomSheet(
+            onDismissRequest = { showExportDialog = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = {
+                // Custom drag handle
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            "Export Report",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    
+                    // Status badge
+                    Surface(
+                        color = if (isComplete) Color(0xFFE8F5E9) else Color(0xFFE3F2FD),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            if (isComplete) "✓ Completed" else "In Progress",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isComplete) Color(0xFF2E7D32) else Color(0xFF1976D2)
+                        )
+                    }
+                }
+                
+                Divider(modifier = Modifier.padding(vertical = 4.dp))
+                
+                // Manager Name Input - Compact
+                OutlinedTextField(
+                    value = managerName,
+                    onValueChange = { managerName = it },
+                    label = { Text("Manager Name") },
+                    placeholder = { Text("Your name") },
+                    leadingIcon = { 
+                        Icon(
+                            Icons.Default.Person, 
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        ) 
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                
+                // Declaration text
+                Text(
+                    "I certify that all financial records in this report are accurate and verified.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                
+                // Export Format Selection
+                Text(
+                    "Select Format",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // PDF Option
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedExportType = "pdf" },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selectedExportType == "pdf") 
+                            MaterialTheme.colorScheme.primaryContainer 
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        border = if (selectedExportType == "pdf") 
+                            androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) 
+                        else null
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("📄", fontSize = 24.sp)
+                            Text(
+                                "PDF",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                "Full Report",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    
+                    // PNG Option
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedExportType = "png" },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selectedExportType == "png") 
+                            MaterialTheme.colorScheme.primaryContainer 
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        border = if (selectedExportType == "png") 
+                            androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) 
+                        else null
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("🖼️", fontSize = 24.sp)
+                            Text(
+                                "Image",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                "Quick Share",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                // Generate Button
+                Button(
+                    onClick = {
+                        showExportDialog = false
+                        isGeneratingPdf = true
+                        
+                        val file = if (selectedExportType == "pdf") {
+                            PdfGenerator.generateProjectDetailReport(
+                                context = context,
+                                project = data.project,
+                                incomes = data.incomes,
+                                expenses = data.expenses,
+                                managerName = managerName,
+                                isComplete = isComplete
+                            )
+                        } else {
+                            PdfGenerator.generateProjectSummaryImage(
+                                context = context,
+                                project = data.project,
+                                incomes = data.incomes,
+                                expenses = data.expenses,
+                                managerName = managerName
+                            )
+                        }
+                        
+                        isGeneratingPdf = false
+                        
+                        if (file != null) {
+                            val formatName = if (selectedExportType == "pdf") "PDF" else "Image"
+                            Toast.makeText(context, "$formatName saved to Downloads", Toast.LENGTH_SHORT).show()
+                            
+                            try {
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.provider",
+                                    file
+                                )
+                                val mimeType = if (selectedExportType == "pdf") "application/pdf" else "image/png"
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, mimeType)
+                                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                }
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Report: ${file.name}", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "Failed to generate report", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    enabled = managerName.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Generate ${if (selectedExportType == "pdf") "PDF" else "Image"}", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    
     Scaffold(
             containerColor = Color.White,
             topBar = {
@@ -166,6 +433,27 @@ fun ProjectDetailScreen(
                         }
                     },
                     actions = {
+                        // Download/Export Report Button - Opens consent dialog
+                        IconButton(
+                            onClick = { showExportDialog = true },
+                            enabled = accountingState is UiState.Success && !isGeneratingPdf
+                        ) {
+                            if (isGeneratingPdf) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.Download,
+                                    contentDescription = "Export Report",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        
+                        // Refresh Button
                         IconButton(onClick = { 
                             viewModel.loadProjectDetailWithAccounting(projectId)
                             viewModel.loadAllWorkers()
@@ -183,98 +471,52 @@ fun ProjectDetailScreen(
                 )
             },
         floatingActionButton = {
+            // Only 2 FABs: Cash Received (Green) + Add Expense (Purple) - Small like WhatsApp
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Voice Expense FAB - smaller size
-                Box(contentAlignment = Alignment.Center) {
-                    // Outer animated ring 1
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .scale(scale)
-                            .border(
-                                width = 2.dp,
-                                brush = Brush.sweepGradient(
-                                    colors = listOf(
-                                        Color(0xFF7f0799),
-                                        Color(0xFF9649cb),
-                                        Color(0xFFafbbf2),
-                                        Color(0xFF7f0799)
-                                    )
-                                ),
-                                shape = CircleShape
-                            )
+                // Cash Received FAB - Green (small 48dp like WhatsApp)
+                FloatingActionButton(
+                    onClick = { onNavigateToAddIncome(projectId) },
+                    containerColor = Color(0xFF2E7D32),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .shadow(4.dp, CircleShape)
+                ) {
+                    Icon(
+                        Icons.Default.AccountBalanceWallet,
+                        contentDescription = "Cash Received",
+                        modifier = Modifier.size(22.dp)
                     )
-                    
-                    // Actual FAB - reduced size
-                    FloatingActionButton(
-                        onClick = { onNavigateToVoiceExpense(projectId) },
-                        containerColor = Color(0xFF7f0799),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .shadow(8.dp, CircleShape)
-                    ) {
-                        Icon(
-                            Icons.Default.Mic,
-                            contentDescription = "Voice Expense",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
                 
-                // Add Expense FAB - smaller size
-                Box(contentAlignment = Alignment.Center) {
-                    // Outer animated ring 2
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .scale(scale)
-                            .border(
-                                width = 2.dp,
-                                brush = Brush.sweepGradient(
-                                    colors = listOf(
-                                        Color(0xFF9649cb),
-                                        Color(0xFFafbbf2),
-                                        Color(0xFFd3fff3),
-                                        Color(0xFF9649cb)
-                                    )
-                                ),
-                                shape = CircleShape
-                            )
+                // Add Expense FAB - Purple (small 48dp like WhatsApp)
+                FloatingActionButton(
+                    onClick = { onNavigateToAddExpense(projectId) },
+                    containerColor = Color(0xFF7B1FA2),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .shadow(4.dp, CircleShape)
+                ) {
+                    Icon(
+                        Icons.Default.RemoveCircle,
+                        contentDescription = "Add Expense",
+                        modifier = Modifier.size(22.dp)
                     )
-                    
-                    // Actual FAB - reduced size
-                    FloatingActionButton(
-                        onClick = { onNavigateToAddExpense(projectId) },
-                        containerColor = Color(0xFF9649cb),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .shadow(8.dp, CircleShape)
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = "Add Expense",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
         }
     ) { paddingValues ->
         when (accountingState) {
             is UiState.Loading -> {
-                Box(
+                ProjectDetailSkeleton(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LoadingAnimation(message = "Fetching...")
-                }
+                        .padding(paddingValues)
+                )
             }
             is UiState.Error -> {
                 Box(
@@ -302,14 +544,26 @@ fun ProjectDetailScreen(
                 val data = (accountingState as UiState.Success<ProjectWithAccounting>).data
                 val project = data.project
                 val expenses = data.expenses
+                val incomes = data.incomes
                 val totalExpenses = data.totalExpenses
+                val totalIncome = data.totalIncome
                 val remaining = data.remainingBudget
+                val cashBalance = data.cashBalance
                 val isUnderBudget = remaining >= 0
                 
                 val assignedWorkersState by viewModel.assignedWorkersState.collectAsStateWithLifecycle()
                 val allWorkersState by viewModel.allWorkersState.collectAsStateWithLifecycle()
+                val deleteIncomeState by incomeViewModel.deleteIncomeState.collectAsStateWithLifecycle()
                 
                 var showAssignDialog by remember { mutableStateOf(false) }
+                
+                // Handle income delete
+                LaunchedEffect(deleteIncomeState) {
+                    if (deleteIncomeState is UiState.Success) {
+                        incomeViewModel.resetDeleteState()
+                        viewModel.loadProjectDetailWithAccounting(projectId)
+                    }
+                }
                 
                 if (showAssignDialog) {
                     AssignCompanionDialog(
@@ -329,12 +583,14 @@ fun ProjectDetailScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Project Overview Card
+                    // Project Overview Card - Updated with income
                     item {
-                        ProjectOverviewCard(
+                        ProjectOverviewCardWithIncome(
                             project = project,
                             totalExpenses = totalExpenses,
+                            totalIncome = totalIncome,
                             remaining = remaining,
+                            cashBalance = cashBalance,
                             isUnderBudget = isUnderBudget
                         )
                     }
@@ -354,23 +610,157 @@ fun ProjectDetailScreen(
                         }
                     }
                     
-                    // Expenses Section Header
+                    // ═══════════════════════════════════════════════════════════
+                    // WORKER COUNT SUMMARY BUTTON - Manager Analytics
+                    // ═══════════════════════════════════════════════════════════
+                    item {
+                        OutlinedButton(
+                            onClick = { onNavigateToWorkerCountSummary(projectId, project.projectName) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = Color(0xFFFF9800)
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                Color(0xFFFF9800)
+                            )
+                        ) {
+                            Icon(
+                                Icons.Default.People,
+                                contentDescription = null,
+                                tint = Color(0xFFFF9800)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Worker Count Summary",
+                                color = Color(0xFFFF9800),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    
+                    // ═══════════════════════════════════════════════════════════
+                    // CASH RECEIVED SECTION (Income from Client)
+                    // ═══════════════════════════════════════════════════════════
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Expenses (${expenses.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = Color(0xFF2E7D32),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Cash Received (${incomes.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                            }
                             
-                            TextButton(onClick = { onNavigateToAddExpense(projectId) }) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add")
+                            // Total amount display
+                            if (totalIncome > 0) {
+                                Text(
+                                    text = "₹${formatAmount(totalIncome)}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                            }
+                        }
+                    }
+                    
+                    // Income List
+                    if (incomes.isEmpty()) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Color(0xFFE8F5E9)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.AccountBalanceWallet,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(40.dp),
+                                        tint = Color(0xFF81C784)
+                                    )
+                                    Text(
+                                        "No cash received yet",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF388E3C)
+                                    )
+                                    Text(
+                                        "Record when client gives money",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF66BB6A)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // OPTIMIZATION: Use key for efficient recomposition
+                        items(
+                            items = incomes,
+                            key = { it.incomeId }
+                        ) { income ->
+                            IncomeCard(
+                                income = income,
+                                onDelete = { incomeViewModel.deleteIncome(income.incomeId) }
+                            )
+                        }
+                    }
+                    
+                    // ═══════════════════════════════════════════════════════════
+                    // EXPENSES SECTION
+                    // ═══════════════════════════════════════════════════════════
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Receipt,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7B1FA2),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Expenses (${expenses.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF7B1FA2)
+                                )
+                            }
+                            
+                            // Total expense display
+                            if (totalExpenses > 0) {
+                                Text(
+                                    text = "₹${formatAmount(totalExpenses)}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFD32F2F)
+                                )
                             }
                         }
                     }
@@ -387,23 +777,23 @@ fun ProjectDetailScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(32.dp),
+                                        .padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Receipt,
                                         contentDescription = null,
-                                        modifier = Modifier.size(48.dp),
+                                        modifier = Modifier.size(40.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         "No expenses yet",
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        "Tap + to add your first expense",
+                                        "Record your project expenses",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -411,7 +801,11 @@ fun ProjectDetailScreen(
                             }
                         }
                     } else {
-                        items(expenses) { expense ->
+                        // OPTIMIZATION: Use key for efficient recomposition
+                        items(
+                            items = expenses,
+                            key = { it.expenseId }
+                        ) { expense ->
                             ExpenseCard(
                                 expense = expense,
                                 onDelete = { expenseViewModel.deleteExpense(expense.expenseId) }
@@ -447,7 +841,11 @@ fun ProjectDetailScreen(
                     when (assignedWorkersState) {
                         is UiState.Success -> {
                             val workers = (assignedWorkersState as UiState.Success).data
-                            items(workers) { worker ->
+                            // OPTIMIZATION: Use key for efficient recomposition
+                            items(
+                                items = workers,
+                                key = { it.workerId }
+                            ) { worker ->
                                 AssignedCompanionCard(
                                     worker = worker,
                                     onUnassign = { viewModel.unassignWorkerFromProject(project, worker.workerId) },
@@ -696,6 +1094,517 @@ private fun ProjectOverviewCard(
     }
 }
 
+/**
+ * Enhanced Project Overview Card with Income tracking
+ * Shows complete financial picture: Budget, Income, Expenses, Balance
+ */
+@Composable
+private fun ProjectOverviewCardWithIncome(
+    project: Project,
+    totalExpenses: Double,
+    totalIncome: Double,
+    remaining: Double,
+    cashBalance: Double,
+    isUnderBudget: Boolean
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.Transparent
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF4A5BB8),
+                            Color(0xFF6B5BB8),
+                            Color(0xFF7f0799)
+                        )
+                    )
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Project Name & Status
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = project.projectName,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    
+                    Surface(
+                        color = if (isUnderBudget) Success.copy(alpha = 0.2f) else Error.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = if (isUnderBudget) "On Track" else "Over Budget",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                
+                Divider(color = Color.White.copy(alpha = 0.2f))
+                
+                // Budget Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Budget", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            "₹${formatAmount(project.estimatedBudget)}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Remaining", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            "₹${formatAmount(kotlin.math.abs(remaining))}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isUnderBudget) Color(0xFF81C784) else Color(0xFFE57373)
+                        )
+                    }
+                }
+                
+                Divider(color = Color.White.copy(alpha = 0.2f))
+                
+                // Cash Flow Row - Income vs Expenses
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    // Cash Received (Income)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ArrowDownward,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color(0xFF81C784)
+                            )
+                            Text("Cash In", fontSize = 10.sp, color = Color(0xFF81C784))
+                        }
+                        Text(
+                            "₹${formatAmount(totalIncome)}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF81C784)
+                        )
+                    }
+                    
+                    // Divider
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(40.dp)
+                            .background(Color.White.copy(alpha = 0.3f))
+                    )
+                    
+                    // Expenses
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ArrowUpward,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color(0xFFE57373)
+                            )
+                            Text("Cash Out", fontSize = 10.sp, color = Color(0xFFE57373))
+                        }
+                        Text(
+                            "₹${formatAmount(totalExpenses)}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE57373)
+                        )
+                    }
+                    
+                    // Divider
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(40.dp)
+                            .background(Color.White.copy(alpha = 0.3f))
+                    )
+                    
+                    // Balance (In Hand)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color.White
+                            )
+                            Text("Balance", fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f))
+                        }
+                        Text(
+                            "₹${formatAmount(kotlin.math.abs(cashBalance))}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (cashBalance >= 0) Color.White else Color(0xFFFFAB91)
+                        )
+                    }
+                }
+                
+                // Client Info
+                if (project.clientName.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = Color.White.copy(alpha = 0.7f)
+                        )
+                        Text(
+                            text = project.clientName,
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 🎨 PRODUCTION-LEVEL INCOME CARD
+ * Professional UI with date, source icon, amount - matching ExpenseCard style
+ */
+@Composable
+private fun IncomeCard(
+    income: Income,
+    onDelete: () -> Unit
+) {
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    
+    // Get source color
+    val sourceColor = when (income.source) {
+        IncomeSource.PROJECT_PAYMENT -> Color(0xFF43A047) // Green
+        IncomeSource.ADVANCE_PAYMENT -> Color(0xFF1E88E5) // Blue
+        IncomeSource.LOAN_RECEIVED -> Color(0xFFFB8C00) // Orange
+        IncomeSource.OTHER_INCOME -> Color(0xFF8E24AA) // Purple
+    }
+    
+    // Get source icon
+    val sourceIcon = when (income.source) {
+        IncomeSource.PROJECT_PAYMENT -> Icons.Default.Payments
+        IncomeSource.ADVANCE_PAYMENT -> Icons.Default.AccountBalanceWallet
+        IncomeSource.LOAN_RECEIVED -> Icons.Default.Handshake
+        IncomeSource.OTHER_INCOME -> Icons.Default.AttachMoney
+    }
+    
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            icon = {
+                Icon(
+                    Icons.Default.DeleteForever,
+                    contentDescription = null,
+                    tint = Color(0xFFE53935),
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = { Text("Delete Income Entry", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete this cash received entry? This action cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDelete()
+                        showDeleteDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935))
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 4.dp,
+                shape = RoundedCornerShape(16.dp),
+                spotColor = sourceColor.copy(alpha = 0.2f)
+            ),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column {
+            // Main Content Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                // Source Icon with colored gradient background
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    sourceColor,
+                                    sourceColor.copy(alpha = 0.7f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        sourceIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                
+                // Details Column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Source Type Label
+                    Text(
+                        text = when (income.source) {
+                            IncomeSource.PROJECT_PAYMENT -> "Project Payment"
+                            IncomeSource.ADVANCE_PAYMENT -> "Advance Payment"
+                            IncomeSource.LOAN_RECEIVED -> "Loan Received"
+                            IncomeSource.OTHER_INCOME -> "Other Income"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1A1A1A)
+                    )
+                    
+                    // Client Name (if any)
+                    if (income.clientName.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color(0xFF888888)
+                            )
+                            Text(
+                                text = income.clientName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF666666),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    
+                    // Description (if any)
+                    if (income.description.isNotBlank()) {
+                        Text(
+                            text = income.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF888888),
+                            maxLines = 2
+                        )
+                    }
+                    
+                    Spacer(modifier = Modifier.height(4.dp))
+                    
+                    // Date Badge
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Date & Time Badge
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFF5F5F5)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarToday,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(12.dp),
+                                    tint = Color(0xFF888888)
+                                )
+                                
+                                val dateText = buildString {
+                                    if (income.dateFormatted.isNotBlank()) {
+                                        append(income.dateFormatted)
+                                    } else {
+                                        income.date?.let { timestamp ->
+                                            val date = Date(timestamp.seconds * 1000)
+                                            val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                                            append(dateFormat.format(date))
+                                        }
+                                    }
+                                }
+                                
+                                Text(
+                                    text = dateText.ifEmpty { "Today" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF666666),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        
+                        // Day of Week Badge (if available)
+                        if (income.dayOfWeek.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = sourceColor.copy(alpha = 0.1f)
+                            ) {
+                                Text(
+                                    text = income.dayOfWeek.take(3),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sourceColor,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        
+                        // Time Badge (if available)
+                        if (income.timeFormatted.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF5F5F5)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(10.dp),
+                                        tint = Color(0xFF888888)
+                                    )
+                                    Text(
+                                        text = income.timeFormatted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF666666)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                // Amount and Delete Column
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Amount with styled green container
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFE8F5E9)
+                    ) {
+                        Text(
+                            text = "+₹${formatAmount(income.amount)}",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2E7D32)
+                        )
+                    }
+                    
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    // Delete Button
+                    IconButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFAFAFA))
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            tint = Color(0xFFBDBDBD),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            
+            // Source indicator bar at bottom
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                sourceColor,
+                                sourceColor.copy(alpha = 0.3f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+    }
+}
+
+/**
+ * 🎨 PRODUCTION-LEVEL EXPENSE CARD
+ * Professional UI with date, category icon, amount, and swipe-to-delete
+ */
 @Composable
 private fun ExpenseCard(
     expense: Expense,
@@ -706,120 +1615,247 @@ private fun ExpenseCard(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Expense") },
+            icon = {
+                Icon(
+                    Icons.Default.DeleteForever,
+                    contentDescription = null,
+                    tint = Color(0xFFE53935),
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = { Text("Delete Expense", fontWeight = FontWeight.Bold) },
             text = { Text("Are you sure you want to delete this expense? This action cannot be undone.") },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         onDelete()
                         showDeleteDialog = false
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935))
                 ) {
                     Text("Delete")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                OutlinedButton(onClick = { showDeleteDialog = false }) {
                     Text("Cancel")
                 }
             }
         )
     }
 
+    // Get category color
+    val categoryColor = when (expense.category) {
+        ExpenseCategory.CEMENT -> Color(0xFF6D4C41)      // Brown
+        ExpenseCategory.IRON_RODS -> Color(0xFF546E7A)   // Blue Grey
+        ExpenseCategory.STEEL -> Color(0xFF455A64)      // Steel Grey
+        ExpenseCategory.SAND -> Color(0xFFFFA726)       // Orange
+        ExpenseCategory.WORKER_WAGES -> Color(0xFF1976D2) // Blue
+        ExpenseCategory.TRANSPORT -> Color(0xFF7B1FA2)  // Purple
+        ExpenseCategory.MISCELLANEOUS -> Color(0xFF78909C) // Grey
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 4.dp,
+                shape = RoundedCornerShape(16.dp),
+                spotColor = categoryColor.copy(alpha = 0.2f)
+            ),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Category Icon
-            Surface(
-                modifier = Modifier.size(48.dp),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.secondaryContainer
+        Column {
+            // Main Content Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                // Category Icon with colored background
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    categoryColor,
+                                    categoryColor.copy(alpha = 0.7f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         expense.category.icon(),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(24.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
-            }
-            
-            // Details
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = expense.category.displayName(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium
-                )
                 
-                if (expense.description.isNotBlank()) {
+                // Details Column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Category Name
                     Text(
-                        text = expense.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = expense.category.displayName(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1A1A1A)
                     )
-                }
-                
-                if (expense.companionId.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    
+                    // Description
+                    if (expense.description.isNotBlank()) {
                         Text(
-                            text = expense.companionName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
+                            text = expense.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF666666),
+                            maxLines = 2
                         )
+                    }
+                    
+                    Spacer(modifier = Modifier.height(4.dp))
+                    
+                    // Date and Companion Row
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Date Badge
+                        expense.date?.let { timestamp ->
+                            val date = Date(timestamp.seconds * 1000)
+                            val dayFormat = SimpleDateFormat("dd", Locale.getDefault())
+                            val monthFormat = SimpleDateFormat("MMM", Locale.getDefault())
+                            val yearFormat = SimpleDateFormat("yyyy", Locale.getDefault())
+                            
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF5F5F5)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CalendarToday,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = Color(0xFF888888)
+                                    )
+                                    Text(
+                                        text = "${dayFormat.format(date)} ${monthFormat.format(date)} ${yearFormat.format(date)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF666666),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                        
+                        // Companion Badge (if assigned)
+                        if (expense.companionId.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFE3F2FD)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = Color(0xFF1976D2)
+                                    )
+                                    Text(
+                                        text = expense.companionName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF1976D2),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 
-                expense.date?.let { timestamp ->
-                    val date = Date(timestamp.seconds * 1000)
-                    val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-                    Text(
-                        text = dateFormat.format(date),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // Amount and Delete Column
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Amount with styled container
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFEBEE)
+                    ) {
+                        Text(
+                            text = "₹${formatAmount(expense.amount)}",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE53935)
+                        )
+                    }
+                    
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    // Delete Button
+                    IconButton(
+                        onClick = { showDeleteDialog = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFAFAFA))
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            tint = Color(0xFFBDBDBD),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             
-            // Amount
-            Text(
-                text = "₹${formatAmount(expense.amount)}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            
-            // Delete Icon
-            IconButton(onClick = { showDeleteDialog = true }) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp)
-                )
+            // Payment Method indicator (if available)
+            expense.paymentMethod?.let { method ->
+                Divider(color = Color(0xFFF0F0F0), thickness = 1.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFAFAFA))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        when (method) {
+                            com.relo.appie.domain.model.PaymentMethod.CASH -> Icons.Default.Payments
+                            com.relo.appie.domain.model.PaymentMethod.UPI -> Icons.Default.QrCode
+                            com.relo.appie.domain.model.PaymentMethod.BANK_TRANSFER -> Icons.Default.AccountBalance
+                            com.relo.appie.domain.model.PaymentMethod.CHEQUE -> Icons.Default.Description
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = Color(0xFF888888)
+                    )
+                    Text(
+                        text = "Paid via ${method.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF888888)
+                    )
+                }
             }
         }
     }
@@ -908,7 +1944,11 @@ private fun AssignCompanionDialog(
                     is UiState.Success -> {
                         val workers = allWorkersState.data
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(workers) { worker ->
+                            // OPTIMIZATION: Use key for efficient recomposition
+                            items(
+                                items = workers,
+                                key = { it.workerId }
+                            ) { worker ->
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { onAssign(worker.workerId) }

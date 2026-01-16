@@ -62,7 +62,9 @@ class ChatViewModel @Inject constructor(
     private val typingDebounceMs = 2000L
 
     init {
-        presenceService.enterChat("global_chat")
+        // Note: ChatViewModel is DEPRECATED - use GlobalChatViewModel instead
+        // Using a generic chatId for backward compatibility
+        presenceService.enterChat("global_chat_legacy")
         markMessagesAsRead()
     }
 

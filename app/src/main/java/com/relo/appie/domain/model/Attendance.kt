@@ -30,7 +30,13 @@ data class Attendance(
     val checkInPhotoUrl: String = "",
     val checkOutPhotoUrl: String = "",
     val checkInAddress: String = "",
-    val checkOutAddress: String = ""
+    val checkOutAddress: String = "",
+    // Location coordinates for check-in
+    val checkInLatitude: Double = 0.0,
+    val checkInLongitude: Double = 0.0,
+    // Location coordinates for check-out
+    val checkOutLatitude: Double = 0.0,
+    val checkOutLongitude: Double = 0.0
 )
 
 enum class AttendanceStatus {

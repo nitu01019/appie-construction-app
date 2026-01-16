@@ -19,10 +19,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.domain.model.WorkerStatus
+import com.relo.appie.presentation.components.WorkerListSkeleton
+import com.relo.appie.presentation.components.OptimizedProfileImageWithShimmer
 
 /**
  * WorkerListScreen - Display all workers
@@ -68,14 +69,13 @@ fun WorkerListScreen(
     ) { paddingValues ->
         when (workersState) {
             is UiState.Loading -> {
-                Box(
+                // Show skeleton loading instead of spinner
+                WorkerListSkeleton(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+                    itemCount = 5
+                )
             }
             is UiState.Error -> {
                 Box(
@@ -137,7 +137,11 @@ fun WorkerListScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(workers) { worker ->
+                    // OPTIMIZATION: Use key for efficient recomposition
+                    items(
+                        items = workers,
+                        key = { it.workerId }
+                    ) { worker ->
                         WorkerCard(
                             worker = worker,
                             onClick = { onNavigateToDetail(worker.workerId) }
@@ -169,31 +173,13 @@ fun WorkerCard(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Photo
-            if (worker.photo.isNotBlank()) {
-                AsyncImage(
-                    model = worker.photo,
-                    contentDescription = worker.name,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = worker.name.firstOrNull()?.uppercase() ?: "?",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
+            // Photo with shimmer loading
+            OptimizedProfileImageWithShimmer(
+                imageUrl = worker.photo.ifBlank { null },
+                size = 56.dp,
+                contentDescription = worker.name,
+                backgroundColor = MaterialTheme.colorScheme.primaryContainer
+            )
             
             Spacer(modifier = Modifier.width(16.dp))
             

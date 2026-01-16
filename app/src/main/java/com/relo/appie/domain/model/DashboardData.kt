@@ -11,6 +11,7 @@ data class DashboardData(
     // Project metrics
     val totalProjects: Int = 0,
     val runningProjects: Int = 0,
+    val completedProjects: Int = 0,  // Only projects with COMPLETED status
     val runningProjectsList: List<Project> = emptyList(),
     
     // Worker metrics

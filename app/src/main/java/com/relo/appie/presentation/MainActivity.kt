@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     
                     val allGranted = permissions.values.all { it }
                     if (!allGranted) {
+                        @Suppress("UNUSED_VARIABLE")
                         val deniedCount = permissions.values.count { !it }
                         Toast.makeText(
                             context,

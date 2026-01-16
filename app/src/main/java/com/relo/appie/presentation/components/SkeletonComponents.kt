@@ -248,3 +248,98 @@ fun AttendanceListSkeleton() {
         }
     }
 }
+
+/**
+ * Chat message bubble skeleton - mimics WhatsApp message bubbles
+ * @param isReceived true for left-aligned (received), false for right-aligned (sent)
+ */
+@Composable
+fun ChatMessageSkeleton(
+    isReceived: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val bubbleWidth = if (isReceived) 0.7f else 0.65f
+    val alignment = if (isReceived) Alignment.CenterStart else Alignment.CenterEnd
+    
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = alignment
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(bubbleWidth)
+                .clip(RoundedCornerShape(
+                    topStart = if (isReceived) 4.dp else 16.dp,
+                    topEnd = if (isReceived) 16.dp else 4.dp,
+                    bottomStart = 16.dp,
+                    bottomEnd = 16.dp
+                ))
+                .background(shimmerBrush())
+                .padding(12.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Sender name (only for received messages)
+                if (isReceived) {
+                    SkeletonBox(
+                        height = 12.dp,
+                        width = 80.dp,
+                        cornerRadius = 4.dp
+                    )
+                }
+                // Message text lines
+                SkeletonBox(
+                    height = 14.dp,
+                    width = if (isReceived) 180.dp else 150.dp,
+                    cornerRadius = 4.dp
+                )
+                SkeletonBox(
+                    height = 14.dp,
+                    width = if (isReceived) 120.dp else 100.dp,
+                    cornerRadius = 4.dp
+                )
+                // Timestamp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    SkeletonBox(
+                        height = 10.dp,
+                        width = 50.dp,
+                        cornerRadius = 4.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Chat messages list skeleton - shows multiple chat bubbles loading
+ * Displays alternating sent/received message skeletons
+ */
+@Composable
+fun ChatMessagesSkeleton(
+    messageCount: Int = 8,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        repeat(messageCount) { index ->
+            // Alternate between received and sent messages
+            // Pattern: received, received, sent, received, sent, sent, received, sent
+            val isReceived = when (index % 4) {
+                0, 1, 3 -> index % 2 == 0
+                else -> index % 2 != 0
+            }
+            ChatMessageSkeleton(isReceived = isReceived)
+        }
+    }
+}

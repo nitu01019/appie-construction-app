@@ -122,7 +122,14 @@ object AppModule {
     @Provides
     @Singleton
     fun provideFirebaseFirestore(): com.google.firebase.firestore.FirebaseFirestore {
-        return com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        
+        // Force enable network to avoid offline mode issues
+        firestore.enableNetwork()
+        
+        android.util.Log.d("AppModule", "✅ Firestore initialized with network enabled")
+        
+        return firestore
     }
 
     @Provides
@@ -153,8 +160,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideCacheManager(): CacheManager {
-        return CacheManager()
+    fun provideCacheManager(
+        @ApplicationContext context: Context
+    ): CacheManager {
+        return CacheManager(context)
     }
     
     @Provides
@@ -195,6 +204,24 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideIncomeRepository(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        storage: com.google.firebase.storage.FirebaseStorage,
+        cacheManager: CacheManager
+    ): com.relo.appie.domain.repository.IncomeRepository {
+        return com.relo.appie.data.repository.IncomeRepositoryImpl(firestore, storage, cacheManager)
+    }
+    
+    @Provides
+    @Singleton
+    fun provideCompanionSessionManager(
+        @ApplicationContext context: Context
+    ): com.relo.appie.data.session.CompanionSessionManager {
+        return com.relo.appie.data.session.CompanionSessionManager(context)
+    }
+
+    @Provides
+    @Singleton
     fun provideWorkerRepository(
         firestore: com.google.firebase.firestore.FirebaseFirestore,
         storage: com.google.firebase.storage.FirebaseStorage,
@@ -211,6 +238,14 @@ object AppModule {
         firestore: com.google.firebase.firestore.FirebaseFirestore
     ): com.relo.appie.domain.repository.AttendanceRepository {
         return com.relo.appie.data.repository.AttendanceRepositoryImpl(firestore)
+    }
+
+    @Provides
+    @Singleton
+    fun provideDailyWorkerCountRepository(
+        firestore: com.google.firebase.firestore.FirebaseFirestore
+    ): com.relo.appie.domain.repository.DailyWorkerCountRepository {
+        return com.relo.appie.data.repository.DailyWorkerCountRepositoryImpl(firestore)
     }
 
     @Provides
@@ -285,6 +320,14 @@ object AppModule {
         @ApplicationContext context: Context
     ): com.relo.appie.data.service.PresenceService {
         return com.relo.appie.data.service.PresenceService(chatDataSource, context as android.app.Application)
+    }
+
+    @Provides
+    @Singleton
+    fun provideReadReceiptService(
+        firestore: com.google.firebase.firestore.FirebaseFirestore
+    ): com.relo.appie.data.service.ReadReceiptService {
+        return com.relo.appie.data.service.ReadReceiptService(firestore)
     }
 
     @Provides

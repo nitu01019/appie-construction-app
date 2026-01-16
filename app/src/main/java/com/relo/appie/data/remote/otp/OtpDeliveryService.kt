@@ -31,6 +31,7 @@ class OtpDeliveryService @Inject constructor(
     
     /**
      * Send OTP - Stores in Firestore for contractor to see
+     * Added timeout to prevent hanging on slow network
      */
     suspend fun sendOtp(
         phoneNumber: String,
@@ -64,11 +65,17 @@ class OtpDeliveryService @Inject constructor(
                 "attempts" to 0
             )
             
-            // Store by phone number for easy lookup
-            firestore.collection("otp_requests")
-                .document(phoneNumber)
-                .set(otpDoc)
-                .await()
+            Log.d(TAG, "📝 Storing OTP in Firestore...")
+            
+            // Store by phone number for easy lookup (with 10 second timeout)
+            kotlinx.coroutines.withTimeout(10000L) {
+                firestore.collection("otp_requests")
+                    .document(phoneNumber)
+                    .set(otpDoc)
+                    .await()
+            }
+            
+            Log.d(TAG, "✅ OTP stored successfully")
                 
             // ====================================================================================
             // ====================================================================================
@@ -114,8 +121,14 @@ class OtpDeliveryService @Inject constructor(
                 otp = otp
             )
             
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Log.e(TAG, "❌ Timeout: Firestore operation took too long")
+            return@withContext OtpDeliveryResult(
+                status = OtpDeliveryStatus.FAILED,
+                message = "Network timeout. Please check your internet connection and try again."
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Error: ${e.message}")
+            Log.e(TAG, "❌ Error: ${e.message}")
             return@withContext OtpDeliveryResult(
                 status = OtpDeliveryStatus.FAILED,
                 message = "Failed to send OTP: ${e.message}"

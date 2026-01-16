@@ -363,10 +363,10 @@ class DashboardViewModelTest {
         assertTrue("Initial state should be Loading", state is UiState.Loading)
         
         state = UiState.Success(defaultDashboardData)
-        assertTrue("After data load, should be Success", state is UiState.Success)
+        assertNotNull("After data load, should be Success with data", (state as? UiState.Success)?.data)
         
         state = UiState.Error("Network error")
-        assertTrue("On error, should be Error state", state is UiState.Error)
+        assertNotNull("On error, should be Error state with message", (state as? UiState.Error)?.message)
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════

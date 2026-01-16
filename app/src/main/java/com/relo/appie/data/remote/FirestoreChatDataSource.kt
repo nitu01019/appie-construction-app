@@ -17,7 +17,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -241,6 +240,7 @@ class FirestoreChatDataSource @Inject constructor(
     /**
      * Get global chat metadata (last message, unread count)
      */
+    @Suppress("UNUSED_PARAMETER")
     fun observeGlobalChatMeta(managerId: String, userId: String): Flow<ChatFolder> = callbackFlow {
         val managerRef = firestore.collection(MANAGERS_COLLECTION).document(managerId)
         
@@ -409,6 +409,7 @@ class FirestoreChatDataSource @Inject constructor(
 
     /**
      * Get projects assigned to a companion (SCALABLE - Uses subcollection + fallback)
+     * ONE-TIME FETCH VERSION - Use observeAssignedProjects() for real-time updates
      * 
      * STRATEGY:
      * 1. First try: Query members subcollection (new scalable approach)
@@ -464,6 +465,82 @@ class FirestoreChatDataSource @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("ChatDataSource", "Get assigned projects error: ${e.message}")
             emptyList()
+        }
+    }
+    
+    /**
+     * REAL-TIME observer for projects assigned to a companion
+     * 
+     * This provides INSTANT updates when:
+     * - Manager adds companion to a project
+     * - Manager removes companion from a project
+     * 
+     * Uses DUAL STRATEGY for reliability:
+     * 1. Members subcollection (scalable approach)
+     * 2. Legacy assignedWorkerIds array (backward compatibility)
+     */
+    fun observeAssignedProjects(companionId: String): Flow<List<String>> = callbackFlow {
+        android.util.Log.d("ChatDataSource", "observeAssignedProjects: Starting real-time listener for companionId=$companionId")
+        
+        val projectIds = mutableSetOf<String>()
+        val listeners = mutableListOf<com.google.firebase.firestore.ListenerRegistration>()
+        
+        // Strategy 1: Real-time listener on members subcollection (collectionGroup)
+        val membersListener = firestore.collectionGroup(PROJECT_MEMBERS)
+            .whereEqualTo("workerId", companionId)
+            .whereEqualTo("active", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.w("ChatDataSource", "observeAssignedProjects members error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                
+                // Clear and rebuild from members subcollection
+                val memberProjectIds = mutableSetOf<String>()
+                snapshot?.documents?.forEach { doc ->
+                    doc.reference.parent.parent?.id?.let { projectId ->
+                        memberProjectIds.add(projectId)
+                    }
+                }
+                
+                // Merge with legacy results and emit
+                synchronized(projectIds) {
+                    // Remove projects not in members anymore (for removal detection)
+                    val legacyOnly = projectIds.filter { it !in memberProjectIds }
+                    projectIds.clear()
+                    projectIds.addAll(memberProjectIds)
+                    projectIds.addAll(legacyOnly) // Keep legacy until legacy listener updates
+                }
+                
+                android.util.Log.d("ChatDataSource", "observeAssignedProjects: Members update - ${memberProjectIds.size} projects")
+                trySend(projectIds.toList())
+            }
+        listeners.add(membersListener)
+        
+        // Strategy 2: Real-time listener on legacy assignedWorkerIds array
+        val legacyListener = firestore.collection(PROJECTS_COLLECTION)
+            .whereArrayContains("assignedWorkerIds", companionId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    android.util.Log.w("ChatDataSource", "observeAssignedProjects legacy error: ${error.message}")
+                    return@addSnapshotListener
+                }
+                
+                val legacyProjectIds = snapshot?.documents?.mapNotNull { it.id } ?: emptyList()
+                
+                // Merge with members results
+                synchronized(projectIds) {
+                    projectIds.addAll(legacyProjectIds)
+                }
+                
+                android.util.Log.d("ChatDataSource", "observeAssignedProjects: Legacy update - total ${projectIds.size} projects")
+                trySend(projectIds.toList())
+            }
+        listeners.add(legacyListener)
+        
+        awaitClose {
+            listeners.forEach { it.remove() }
+            android.util.Log.d("ChatDataSource", "observeAssignedProjects: Stopped listening for companionId=$companionId")
         }
     }
 
@@ -558,7 +635,9 @@ class FirestoreChatDataSource @Inject constructor(
     
     /**
      * Get all members of a project
+     * Note: Kept for future use in group chat features
      */
+    @Suppress("unused")
     suspend fun getProjectMembers(projectId: String): List<ProjectMember> {
         return try {
             val snapshot = firestore.collection(PROJECTS_COLLECTION)
@@ -801,7 +880,9 @@ class FirestoreChatDataSource @Inject constructor(
     /**
      * Clear all in-memory caches
      * Call this on user logout
+     * Note: Kept for logout handling
      */
+    @Suppress("unused")
     fun clearCaches() {
         managerCache.clear()
         userProfileCache.clear()
@@ -811,7 +892,9 @@ class FirestoreChatDataSource @Inject constructor(
     /**
      * Preload profiles for a list of user IDs (batch optimization)
      * Useful for preloading message sender profiles
+     * Note: Kept for future optimization
      */
+    @Suppress("unused")
     suspend fun preloadUserProfiles(userIds: List<String>) = coroutineScope {
         val uncachedIds = userIds.filter { !userProfileCache.containsKey(it) }.distinct()
         
@@ -883,7 +966,7 @@ class FirestoreChatDataSource @Inject constructor(
             .collection(CHAT_META)
             .document(chatId)
         
-        val listener = metaRef.addSnapshotListener { snapshot, error ->
+        val listener = metaRef.addSnapshotListener { snapshot, _ ->
             val count = snapshot?.getLong("unreadCount")?.toInt() ?: 0
             trySend(count)
         }
@@ -943,50 +1026,89 @@ class FirestoreChatDataSource @Inject constructor(
     }
 
     /**
-     * Set typing indicator (SHARDED)
-     * Includes userName for efficient "X is typing..." display without extra reads
+     * Set typing indicator (DUAL WRITE for reliability)
+     * 
+     * Writes to TWO locations:
+     * 1. User's presence document (for sharded presence queries)
+     * 2. Chat's typing subcollection (for simple per-chat queries - NO INDEX NEEDED!)
+     * 
+     * This ensures typing works even without collectionGroup indexes.
      */
     suspend fun setTyping(userId: String, chatId: String, typing: Boolean, userName: String? = null) {
         try {
+            val timestamp = com.google.firebase.firestore.FieldValue.serverTimestamp()
+            
+            // ═══════════════════════════════════════════════════════════════════════
+            // WRITE 1: Per-chat typing collection (SIMPLE - NO INDEX NEEDED!)
+            // Path: typing_indicators/{chatId}/users/{userId}
+            // This allows simple queries without collectionGroup indexes
+            // ═══════════════════════════════════════════════════════════════════════
+            val chatTypingRef = firestore
+                .collection("typing_indicators")
+                .document(chatId)
+                .collection("users")
+                .document(userId)
+            
+            if (typing) {
+                chatTypingRef.set(
+                    mapOf(
+                        "userId" to userId,
+                        "userName" to (userName ?: "Someone"),
+                        "typing" to true,
+                        "typingAt" to timestamp
+                    )
+                ).await()
+            } else {
+                // Delete instead of update to keep collection clean
+                chatTypingRef.delete().await()
+            }
+            
+            // ═══════════════════════════════════════════════════════════════════════
+            // WRITE 2: User's presence document (for presence features)
+            // ═══════════════════════════════════════════════════════════════════════
+            @Suppress("RemoveExplicitTypeArguments")
             val typingData = mutableMapOf<String, Any?>(
                 "typing" to typing,
                 "userId" to userId,
                 "typingInChat" to if (typing) chatId else null,
-                "typingAt" to if (typing) com.google.firebase.firestore.FieldValue.serverTimestamp() else null
+                "typingAt" to if (typing) timestamp else null
             )
             
-            // Include userName for efficient display (avoids extra read when showing "X is typing")
             if (typing && userName != null) {
                 typingData["userName"] = userName
             }
             
-            // Write to sharded collection
             getPresenceRef(userId)
                 .set(typingData.filterValues { it != null }, SetOptions.merge())
                 .await()
+            
+            android.util.Log.d("ChatDataSource", "✏️ Typing ${if (typing) "started" else "stopped"}: user=$userId, chat=$chatId")
                 
         } catch (e: Exception) {
-            // Typing is ephemeral, ignore failures silently
+            android.util.Log.w("ChatDataSource", "Typing indicator error (non-critical): ${e.message}")
         }
     }
 
     /**
-     * Observe who is typing in a specific chat (MINIMAL READS)
-     * Uses collectionGroup query on presence_shards to find all users typing in this chat.
-     * Returns Flow of TypingUser list with name for display.
+     * Observe who is typing in a specific chat (SIMPLE - NO INDEX NEEDED!)
      * 
-     * Path: presence_shards/{shard}/users/{userId} where typingInChat == chatId
+     * Uses per-chat typing collection for reliability.
+     * Path: typing_indicators/{chatId}/users
+     * 
+     * Benefits:
+     * - NO composite index required
+     * - Direct subcollection query (very fast)
+     * - Auto-cleanup when users stop typing (documents deleted)
+     * - Minimal reads (only active typers have documents)
      */
     fun observeTypingUsers(chatId: String): Flow<List<TypingUser>> = callbackFlow {
-        // Query all shards for users typing in this chat
-        // This is efficient because:
-        // 1. Only users actively typing have typingInChat set
-        // 2. typingInChat is cleared after 3 seconds of inactivity
-        // 3. Typically only 1-3 users typing at any time
+        android.util.Log.d("ChatDataSource", "👀 Observing typing users for chat: $chatId")
         
-        val listener = firestore.collectionGroup(PRESENCE_USERS)
-            .whereEqualTo("typingInChat", chatId)
-            .whereEqualTo("typing", true)
+        // Simple subcollection query - NO INDEX NEEDED!
+        val listener = firestore
+            .collection("typing_indicators")
+            .document(chatId)
+            .collection("users")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("ChatDataSource", "Typing users error: ${error.message}")
@@ -995,24 +1117,40 @@ class FirestoreChatDataSource @Inject constructor(
                 }
                 
                 val typingUsers = snapshot?.documents?.mapNotNull { doc ->
-                    val userId = doc.getString("userId") ?: doc.id
-                    val userName = doc.getString("userName") ?: userProfileCache[userId]?.name
-                    TypingUser(
-                        userId = userId,
-                        userName = userName ?: "Someone"
-                    )
+                    // Only include if typing is true and not stale (within 10 seconds)
+                    val isTyping = doc.getBoolean("typing") ?: false
+                    val typingAt = doc.getTimestamp("typingAt")?.toDate()?.time ?: 0L
+                    val isRecent = System.currentTimeMillis() - typingAt < 10000 // 10 second threshold
+                    
+                    if (isTyping && (typingAt == 0L || isRecent)) {
+                        val userId = doc.getString("userId") ?: doc.id
+                        val userName = doc.getString("userName") ?: userProfileCache[userId]?.name ?: "Someone"
+                        android.util.Log.d("ChatDataSource", "✏️ User typing: $userName ($userId)")
+                        TypingUser(
+                            userId = userId,
+                            userName = userName
+                        )
+                    } else {
+                        null
+                    }
                 } ?: emptyList()
                 
+                android.util.Log.d("ChatDataSource", "👥 Total typing users: ${typingUsers.size}")
                 trySend(typingUsers)
             }
         
-        awaitClose { listener.remove() }
+        awaitClose { 
+            listener.remove()
+            android.util.Log.d("ChatDataSource", "🛑 Stopped observing typing for chat: $chatId")
+        }
     }
 
     /**
      * Observe presence of a user (SHARDED)
      * Automatically determines correct shard based on userId
+     * Note: Kept for presence features
      */
+    @Suppress("unused")
     fun observePresence(userId: String): Flow<PresenceState> = callbackFlow {
         // Try sharded collection first
         val shardedListener = getPresenceRef(userId)
@@ -1055,7 +1193,9 @@ class FirestoreChatDataSource @Inject constructor(
     
     /**
      * Batch update presence for multiple users (efficient for group presence)
+     * Note: Kept for group presence features
      */
+    @Suppress("unused")
     suspend fun batchSetPresence(userIds: List<String>, online: Boolean) = coroutineScope {
         userIds.map { userId ->
             async { setPresence(userId, online) }
@@ -1066,16 +1206,16 @@ class FirestoreChatDataSource @Inject constructor(
     // 🔧 HELPERS
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private fun com.google.firebase.firestore.DocumentSnapshot.toMessage(): Message? {
+    private fun DocumentSnapshot.toMessage(): Message? {
         return try {
             Message(
                 messageId = getString("messageId") ?: return null,
                 senderId = getString("senderId") ?: "",
                 senderName = getString("senderName") ?: "",
                 senderPhoto = getString("senderPhoto"),
-                senderRole = try { SenderRole.valueOf(getString("senderRole") ?: "COMPANION") } catch (e: Exception) { SenderRole.COMPANION },
+                senderRole = try { SenderRole.valueOf(getString("senderRole") ?: "COMPANION") } catch (_: Exception) { SenderRole.COMPANION },
                 text = getString("text"),
-                type = try { MessageType.valueOf(getString("type") ?: "TEXT") } catch (e: Exception) { MessageType.TEXT },
+                type = try { MessageType.valueOf(getString("type") ?: "TEXT") } catch (_: Exception) { MessageType.TEXT },
                 mediaUrl = getString("mediaUrl"),
                 thumbnailUrl = getString("thumbnailUrl"),
                 localUri = getString("localUri"),
@@ -1086,15 +1226,22 @@ class FirestoreChatDataSource @Inject constructor(
                 waveform = (get("waveform") as? List<*>)?.mapNotNull { (it as? Long)?.toInt() },
                 fileName = getString("fileName"),
                 mediaMimeType = getString("mediaMimeType"),
-                status = try { MessageStatus.valueOf(getString("status") ?: "SENT") } catch (e: Exception) { MessageStatus.SENT },
+                status = try { MessageStatus.valueOf(getString("status") ?: "SENT") } catch (_: Exception) { MessageStatus.SENT },
                 timestamp = getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis(),
                 replyToId = getString("replyToId"),
                 replyToText = getString("replyToText"),
-                chatType = try { ChatFolderType.valueOf(getString("chatType") ?: "GLOBAL") } catch (e: Exception) { ChatFolderType.GLOBAL },
-                projectId = getString("projectId")
+                chatType = try { ChatFolderType.valueOf(getString("chatType") ?: "GLOBAL") } catch (_: Exception) { ChatFolderType.GLOBAL },
+                projectId = getString("projectId"),
+                // WhatsApp-style deletion fields
+                deletedFor = (get("deletedFor") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                isDeletedForEveryone = getBoolean("isDeletedForEveryone") ?: false,
+                deletedForEveryoneAt = getTimestamp("deletedForEveryoneAt")?.toDate()?.time,
+                deletedForEveryoneBy = getString("deletedForEveryoneBy"),
+                // Legacy deletion fields (for backward compatibility)
+                isDeleted = getBoolean("isDeleted") ?: false,
+                deletedAt = getTimestamp("deletedAt")?.toDate()?.time
             )
-        } catch (e: Exception) {
-            android.util.Log.e("ChatDataSource", "Parse message error: ${e.message}")
+        } catch (_: Exception) {
             null
         }
     }

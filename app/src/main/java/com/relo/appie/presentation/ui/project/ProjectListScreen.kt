@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 // import removed: LocalContext not used
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,10 +34,15 @@ import coil.compose.AsyncImage
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.UiState
+import com.relo.appie.presentation.components.ProjectListSkeleton
 
 /**
  * ProjectListScreen - Display all projects
  * As per PRD Feature 3.2: View All Projects
+ * 
+ * OPTIMIZATION: Uses pre-rendered data from ManagerDataCache for instant UI
+ * - First render: Shows cached projects immediately (no loading spinner)
+ * - Background refresh: Updates silently without UI flicker
  * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
@@ -51,6 +57,9 @@ fun ProjectListScreen(
     viewModel: ProjectViewModel = hiltViewModel()
 ) {
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
+    
+    // PRE-RENDERING: Use cached projects for instant display while real data loads
+    val preRenderedProjects by viewModel.preRenderedProjects.collectAsStateWithLifecycle()
     
     // Animation for FABs
     val infiniteTransition = rememberInfiniteTransition(label = "fab_glow")
@@ -198,16 +207,23 @@ fun ProjectListScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            when (projectsState) {
-                is UiState.Loading -> {
-                    Box(
+            // OPTIMIZATION: Show pre-rendered data during loading for instant UI
+            val displayProjects = when (projectsState) {
+                is UiState.Success -> (projectsState as UiState.Success).data
+                is UiState.Loading -> preRenderedProjects // Show cached data while loading
+                else -> emptyList()
+            }
+            
+            when {
+                // Show skeleton loading only if no cached data available
+                projectsState is UiState.Loading && displayProjects.isEmpty() -> {
+                    ProjectListSkeleton(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = Color(0xFF7f0799))
-                    }
+                        itemCount = 4
+                    )
                 }
-                is UiState.Error -> {
+                // Error state
+                projectsState is UiState.Error -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -226,7 +242,9 @@ fun ProjectListScreen(
                         }
                     }
                 }
-                is UiState.Empty -> {
+                
+                // Empty state - no projects found
+                projectsState is UiState.Empty || (projectsState is UiState.Success && displayProjects.isEmpty()) -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -255,15 +273,19 @@ fun ProjectListScreen(
                         }
                     }
                 }
-                is UiState.Success -> {
-                    val projects = (projectsState as UiState.Success).data
-                    
+                
+                // Success state OR loading with cached data - show the list
+                displayProjects.isNotEmpty() -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        items(projects) { project ->
+                        // OPTIMIZATION: Use key for efficient recomposition & stable item identity
+                        items(
+                            items = displayProjects,
+                            key = { it.projectId }
+                        ) { project ->
                             ProjectCard(
                                 project = project,
                                 onClick = { onNavigateToDetail(project.projectId) }

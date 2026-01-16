@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.components.rememberSafeClickHandler
+import com.relo.appie.presentation.components.RealtimeNotificationListener
+import com.relo.appie.presentation.components.OtpNotificationCard
+import com.relo.appie.presentation.components.NotificationBell
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -70,6 +74,8 @@ fun MinimalDashboardScreen(
     onNavigateToCompanionMap: () -> Unit,
     onNavigateToReminders: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    onNavigateToNotifications: () -> Unit = {},
+    notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
     // Safe click handler to prevent multiple rapid clicks
@@ -80,7 +86,9 @@ fun MinimalDashboardScreen(
             MinimalTopBar(
                 userProfile = userProfile,
                 onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile
+                onProfileClick = onNavigateToProfile,
+                onNotificationsClick = onNavigateToNotifications,
+                notificationCount = notificationCount
             )
         },
         containerColor = MinimalBackground
@@ -90,8 +98,27 @@ fun MinimalDashboardScreen(
                 .fillMaxSize()
                 .padding(paddingValues),
             contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            flingBehavior = ScrollableDefaults.flingBehavior()
         ) {
+            // ═══════════════════════════════════════════════════════════════════════════════
+            // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
+            // ═══════════════════════════════════════════════════════════════════════════════
+            item(key = "realtime_notifications") {
+                val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                if (contractorId.isNotEmpty()) {
+                    RealtimeNotificationListener(contractorId = contractorId)
+                }
+            }
+            
+            // OTP Notification Card (for worker login requests)
+            item(key = "otp_notifications") {
+                val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
+                if (contractorId.isNotEmpty()) {
+                    OtpNotificationCard(contractorId = contractorId)
+                }
+            }
+            
             // Greeting Card
             item(key = "greeting") {
                 MinimalGreetingCard(
@@ -209,7 +236,9 @@ fun MinimalDashboardScreen(
 private fun MinimalTopBar(
     userProfile: UserProfile?,
     onMenuClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onNotificationsClick: () -> Unit = {},
+    notificationCount: Int = 0
 ) {
     TopAppBar(
         title = {
@@ -230,6 +259,15 @@ private fun MinimalTopBar(
             }
         },
         actions = {
+            // Notification Bell
+            NotificationBell(
+                unreadCount = notificationCount,
+                onClick = onNotificationsClick,
+                iconTint = MinimalTextPrimary,
+                badgeColor = MinimalPrimary
+            )
+            
+            // Profile
             IconButton(onClick = onProfileClick) {
                 if (userProfile?.profilePhoto?.isNotBlank() == true) {
                     AsyncImage(

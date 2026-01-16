@@ -217,11 +217,12 @@ fun VoiceExpenseScreen(
     
     val saveState by expenseViewModel.saveExpenseState.collectAsStateWithLifecycle()
     
-    // Handle save success
+    // Handle save success - navigate quickly
     LaunchedEffect(saveState) {
         if (saveState is UiState.Success) {
             speakStep(VoiceExpenseStep.CONFIRM)
-            kotlinx.coroutines.delay(2000)
+            // Reduced delay - navigate faster while voice plays in background
+            kotlinx.coroutines.delay(800)
             onExpenseCreated()
         }
     }
@@ -229,7 +230,7 @@ fun VoiceExpenseScreen(
     // Auto-speak on step change
     LaunchedEffect(currentStep) {
         if (currentStep == VoiceExpenseStep.WELCOME) {
-            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(200) // Reduced from 500ms
             speakStep(currentStep)
         }
     }

@@ -4,8 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -41,11 +47,14 @@ import com.relo.appie.domain.model.WorkerAvailability
  * Companion Map Screen - Shows live locations of all companions on Google Maps
  * Managers can see real-time positions of their team members
  * Features: Real-time tracking, distance calculation, directions navigation
+ * 
+ * NEW: "Track Location" button opens OnDemandWorkerTrackingScreen for 3-minute live tracking
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompanionMapScreen(
     onNavigateBack: () -> Unit,
+    onTrackWorkerLocation: (workerId: String, workerName: String) -> Unit = { _, _ -> },
     viewModel: CompanionMapViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -112,17 +121,24 @@ fun CompanionMapScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Google Map
+            // 🚀 OPTIMIZED Google Map - Hardware accelerated with smooth scrolling
             GoogleMap(
                 modifier = Modifier.fillMaxSize(),
                 cameraPositionState = cameraPositionState,
                 properties = mapProperties.value,
-                uiSettings = MapUiSettings(
-                    zoomControlsEnabled = true,
-                    myLocationButtonEnabled = true,
-                    mapToolbarEnabled = true,
-                    compassEnabled = true
-                )
+                uiSettings = remember {
+                    MapUiSettings(
+                        zoomControlsEnabled = true,
+                        myLocationButtonEnabled = true,
+                        mapToolbarEnabled = false, // Disabled for faster response
+                        compassEnabled = true,
+                        scrollGesturesEnabled = true,
+                        scrollGesturesEnabledDuringRotateOrZoom = true,
+                        zoomGesturesEnabled = true,
+                        tiltGesturesEnabled = true,
+                        rotationGesturesEnabled = true
+                    )
+                }
             ) {
                 // Add markers for each companion
                 uiState.companions.filter { it.hasValidLocation() }.forEach { companion ->
@@ -167,11 +183,57 @@ fun CompanionMapScreen(
                 }
             }
             
-            // Loading indicator
+            // 🚀 FAST LOADING - Skeleton + Progress indicator
             if (uiState.isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center)
-                )
+                // Show skeleton map placeholder for instant feedback
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFFE8E8E8)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        // Pulsing location icon
+                        val infiniteTransition = rememberInfiniteTransition(label = "loading")
+                        val alpha by infiniteTransition.animateFloat(
+                            initialValue = 0.3f,
+                            targetValue = 1f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(800),
+                                repeatMode = RepeatMode.Reverse
+                            ),
+                            label = "pulse"
+                        )
+                        
+                        Icon(
+                            Icons.Default.LocationOn,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .alpha(alpha),
+                            tint = Color(0xFF1976D2)
+                        )
+                        
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
+                        Text(
+                            "Loading map...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFF666666)
+                        )
+                        
+                        Spacer(modifier = Modifier.height(8.dp))
+                        
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF1976D2)
+                        )
+                    }
+                }
             }
             
             // Error message
@@ -229,6 +291,10 @@ fun CompanionMapScreen(
                         },
                         onCall = { phone ->
                             openDialer(context, phone)
+                        },
+                        onTrackLocation = { workerId, workerName ->
+                            // Navigate to On-Demand tracking screen (3 min session)
+                            onTrackWorkerLocation(workerId, workerName)
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -363,6 +429,7 @@ private fun CompanionChip(
 
 /**
  * Detailed card showing selected companion info with distance and navigation
+ * Includes "Track Location" button for on-demand live tracking (3 min max)
  */
 @Composable
 private fun CompanionDetailCard(
@@ -372,6 +439,7 @@ private fun CompanionDetailCard(
     onDismiss: () -> Unit,
     onNavigate: (Double, Double) -> Unit,
     onCall: (String) -> Unit,
+    onTrackLocation: (workerId: String, workerName: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -589,6 +657,42 @@ private fun CompanionDetailCard(
             }
             
             Spacer(modifier = Modifier.height(16.dp))
+            
+            // ═══════════════════════════════════════════════════════════════════════
+            // TRACK LOCATION BUTTON - On-Demand Live Tracking (3 min max)
+            // ═══════════════════════════════════════════════════════════════════════
+            Button(
+                onClick = { 
+                    onTrackLocation(companion.companionId, companion.companionName)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFF5722) // Orange - stands out
+                ),
+                enabled = companion.isCheckedIn // Only track if checked in
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (companion.isCheckedIn) "Track Live Location (3 min)" else "Worker Not Checked In",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            
+            if (companion.isCheckedIn) {
+                Text(
+                    text = "📍 Fetches fresh GPS every 30 sec • Auto-closes after 3 min",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(12.dp))
             
             // Action Buttons (Navigation & Call)
             Row(

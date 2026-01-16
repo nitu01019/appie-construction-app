@@ -127,7 +127,20 @@
 # === APACHE POI (Excel) ===
 -dontwarn org.apache.poi.**
 -keep class org.apache.poi.** { *; }
+-dontwarn org.apache.xmlbeans.**
+-dontwarn org.apache.commons.**
+-dontwarn org.openxmlformats.**
 
 # === ITEXT PDF ===
 -dontwarn com.itextpdf.**
 -keep class com.itextpdf.** { *; }
+
+# === Missing Desktop/AWT Classes (not available on Android) ===
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn com.graphbuilder.**
+-dontwarn sun.misc.**
+
+# === SLF4J Logger (optional dependency) ===
+-dontwarn org.slf4j.**
+-dontwarn org.slf4j.impl.StaticLoggerBinder

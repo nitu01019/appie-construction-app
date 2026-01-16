@@ -77,6 +77,7 @@ sealed class Screen(val route: String) {
     
     // Voice Reminders
     object Reminders : Screen("reminders")
+    object NotificationCenter : Screen("notification_center")
     
     // ═══════════════════════════════════════════════════════════════════
     // VOICE-ASSISTED SCREENS - Complete Voice Flow
@@ -90,9 +91,19 @@ sealed class Screen(val route: String) {
         fun createRoute(projectId: String = "") = "voice_expense?projectId=$projectId"
     }
     
-    /** Voice Income Recording - Record income using voice */
+    /** Voice Income Recording - Record income using voice (general) */
     object VoiceIncome : Screen("voice_income?projectId={projectId}") {
         fun createRoute(projectId: String = "") = "voice_income?projectId=$projectId"
+    }
+    
+    /** Voice Project Income - Record cash received from client for specific project */
+    object VoiceProjectIncome : Screen("voice_project_income/{projectId}") {
+        fun createRoute(projectId: String) = "voice_project_income/$projectId"
+    }
+    
+    /** Add Project Income - Manual entry for cash received from client */
+    object AddProjectIncome : Screen("add_project_income/{projectId}") {
+        fun createRoute(projectId: String) = "add_project_income/$projectId"
     }
     
     // Hirer Portal
@@ -133,6 +144,12 @@ sealed class Screen(val route: String) {
     object CompanionProjectChat : Screen("companion_project_chat/{projectId}/{projectName}") {
         fun createRoute(projectId: String, projectName: String) = 
             "companion_project_chat/$projectId/$projectName"
+    }
+    
+    // Chat Theme Selection Screen
+    object ChatTheme : Screen("chat_theme?chatId={chatId}") {
+        fun createRoute(chatId: String? = null) = 
+            if (chatId != null) "chat_theme?chatId=$chatId" else "chat_theme"
     }
     
     // ═══════════════════════════════════════════════════════════════════
@@ -197,6 +214,21 @@ sealed class Screen(val route: String) {
     /** Companion Map - Live location tracking of all companions on Google Maps */
     object CompanionMap : Screen("companion_map")
     
+    /** 
+     * On-Demand Worker Tracking - Track a SPECIFIC worker's location
+     * 
+     * KEY BEHAVIOR:
+     * - Opens when manager clicks "Track Location" on a worker
+     * - Fetches fresh GPS from worker every 30 seconds
+     * - AUTO-CLOSES after 3 minutes (session timeout)
+     * - Manager must reopen to track again
+     * - NO unlimited tracking!
+     */
+    object OnDemandWorkerTracking : Screen("on_demand_tracking/{workerId}/{workerName}") {
+        fun createRoute(workerId: String, workerName: String) = 
+            "on_demand_tracking/$workerId/${java.net.URLEncoder.encode(workerName, "UTF-8")}"
+    }
+    
     // ═══════════════════════════════════════════════════════════════════════
     // COMPLIANCE SCREENS (Play Store Requirements)
     // ═══════════════════════════════════════════════════════════════════════
@@ -209,5 +241,31 @@ sealed class Screen(val route: String) {
     
     /** Account Deletion - Delete manager account (Play Store requirement) */
     object AccountDeletion : Screen("account_deletion")
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // MESSAGE FORWARDING & STARRED MESSAGES
+    // ═══════════════════════════════════════════════════════════════════════
+    
+    /** Forward Messages - Select target chats for forwarding messages */
+    object ForwardMessages : Screen("forward_messages/{sourceType}/{sourceId}") {
+        fun createRoute(sourceType: String, sourceId: String) = 
+            "forward_messages/$sourceType/$sourceId"
+    }
+    
+    /** Starred Messages - View all starred/favorite messages */
+    object StarredMessages : Screen("starred_messages")
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // MANAGER DASHBOARD - Worker Count Summary & Analytics
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    /** Worker Count Summary - Manager view of daily/monthly worker counts per project */
+    object WorkerCountSummary : Screen("worker_count_summary/{projectId}/{projectName}") {
+        fun createRoute(projectId: String, projectName: String) = 
+            "worker_count_summary/$projectId/${java.net.URLEncoder.encode(projectName, "UTF-8")}"
+    }
+    
+    /** All Projects Worker Summary - Dashboard-level view of all worker counts */
+    object AllWorkerSummary : Screen("all_worker_summary")
 }
 

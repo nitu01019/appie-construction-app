@@ -6,12 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.Timestamp
 import com.relo.appie.domain.model.Expense
+import com.relo.appie.domain.model.Income
 import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectPhoto
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.ProjectType
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.domain.repository.ExpenseRepository
+import com.relo.appie.domain.repository.IncomeRepository
 import com.relo.appie.domain.repository.ProjectRepository
 import com.relo.appie.util.Resource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +31,8 @@ import com.relo.appie.domain.model.ProjectSummary
  * ProjectViewModel - Manages project operations
  * As per PRD Feature 3: Project Management
  * 
+ * Now includes Income/Cash Received tracking per project
+ * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
@@ -36,14 +40,19 @@ import com.relo.appie.domain.model.ProjectSummary
 class ProjectViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
     private val expenseRepository: ExpenseRepository,
+    private val incomeRepository: IncomeRepository,
     private val workerRepository: com.relo.appie.domain.repository.WorkerRepository,
     private val chatRepository: com.relo.appie.domain.repository.ChatRepository,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val managerDataCache: com.relo.appie.data.cache.ManagerDataCache
 ) : ViewModel() {
     
     // Project List State
     private val _projectsState = MutableStateFlow<UiState<List<Project>>>(UiState.Loading)
     val projectsState: StateFlow<UiState<List<Project>>> = _projectsState.asStateFlow()
+    
+    // PRE-RENDERING: Expose cached projects for instant UI display
+    val preRenderedProjects: StateFlow<List<Project>> = managerDataCache.preRenderedProjects
     
     // Unified Accounting State (Project + Expenses + Derived Totals)
     private val _projectAccountingState = MutableStateFlow<UiState<ProjectWithAccounting>>(UiState.Loading)
@@ -127,7 +136,8 @@ class ProjectViewModel @Inject constructor(
     }
     
     /**
-     * Load project detail and expenses reactively
+     * Load project detail with expenses AND income reactively
+     * Provides complete financial picture for each project
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun loadProjectDetailWithAccounting(projectId: String) {
@@ -135,13 +145,15 @@ class ProjectViewModel @Inject constructor(
             try {
                 _projectAccountingState.value = UiState.Loading
                 
-                // Combine project detail and its expenses into a single reactive flow
+                // Combine project detail, expenses, AND income into a single reactive flow
                 combine(
                     projectRepository.getProjectById(projectId),
-                    expenseRepository.getExpensesByProject(projectId)
-                ) { projectRes, expensesRes ->
+                    expenseRepository.getExpensesByProject(projectId),
+                    incomeRepository.getIncomeByProject(projectId)
+                ) { projectRes, expensesRes, incomeRes ->
                     val project = (projectRes as? Resource.Success)?.data
                     val expenses = (expensesRes as? Resource.Success)?.data ?: emptyList()
+                    val incomes = (incomeRes as? Resource.Success)?.data ?: emptyList()
                     
                     if (project != null) {
                         // Trigger workers loading in background
@@ -153,14 +165,19 @@ class ProjectViewModel @Inject constructor(
                         
                         // Calculate derived totals
                         val totalExpenses = expenses.sumOf { it.amount }
+                        val totalIncome = incomes.sumOf { it.amount }
                         val remainingBudget = project.estimatedBudget - totalExpenses
+                        val cashBalance = totalIncome - totalExpenses // Money in hand
                         
                         UiState.Success(
                             ProjectWithAccounting(
                                 project = project,
                                 expenses = expenses,
+                                incomes = incomes,
                                 totalExpenses = totalExpenses,
-                                remainingBudget = remainingBudget
+                                totalIncome = totalIncome,
+                                remainingBudget = remainingBudget,
+                                cashBalance = cashBalance
                             )
                         )
                     } else if (projectRes is Resource.Error) {
@@ -553,10 +570,14 @@ class ProjectViewModel @Inject constructor(
 
 /**
  * Encapsulates project data with real-time accounting totals
+ * Includes both expenses (money out) and income (cash received from client)
  */
 data class ProjectWithAccounting(
     val project: Project,
     val expenses: List<Expense>,
+    val incomes: List<Income> = emptyList(),
     val totalExpenses: Double,
-    val remainingBudget: Double
+    val totalIncome: Double = 0.0,
+    val remainingBudget: Double,
+    val cashBalance: Double = 0.0  // totalIncome - totalExpenses (money in hand)
 )

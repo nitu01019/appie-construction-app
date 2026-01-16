@@ -56,6 +56,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Full-screen overlay shown on on-demand location requests -->
+        <activity
+            android:name=".presentation.ui.location.LocationRequestOverlayActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ConstructionManager"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask" />
         
         <!-- FCM Messaging Service for Push Notifications -->
         <service
@@ -69,6 +79,13 @@
         <!-- Background Location Service for companion real-time tracking -->
         <service
             android:name=".data.location.BackgroundLocationService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- On-demand Location Service (4-minute temporary sharing) -->
+        <service
+            android:name=".data.location.OnDemandLocationTrackingService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
