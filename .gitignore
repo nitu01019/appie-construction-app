@@ -81,3 +81,22 @@ lint-report.html
 # OS-specific
 .DS_Store
 Thumbs.db
+
+# Security - Never commit these
+google-services.json
+*.keystore
+*.jks
+signing.properties
+keystore.properties
+secrets.properties
+api-keys.properties
+
+# Firebase
+.firebaserc
+firebase-debug.log
+firestore-debug.log
+
+# Environment files
+.env
+.env.local
+.env.production
