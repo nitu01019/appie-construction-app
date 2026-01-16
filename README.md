@@ -1,23 +1,36 @@
-# CEM Mobile App
+# Appiey - Construction Management App
 
-A modern Android mobile application built with Kotlin and Jetpack Compose.
+A comprehensive Android mobile application for construction project management, built with Kotlin and Jetpack Compose.
+
+[![Release](https://img.shields.io/badge/release-v1.0.0--working-green.svg)](https://github.com/nitu01019/appiey/releases)
+[![Platform](https://img.shields.io/badge/platform-Android-blue.svg)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/kotlin-1.9.0-purple.svg)](https://kotlinlang.org)
 
 ## 🚀 Features
 
+### Core Features
+- **Multi-Role Authentication**: Contractor, Companion (Worker), and Hirer roles
+- **Phone OTP & Google Sign-In**: Secure authentication options
+- **Project Management**: Create, track, and manage construction projects
+- **Expense & Income Tracking**: Voice-enabled financial management
+- **Real-time Chat**: WhatsApp-like chat with themes, forwarding, starring messages
+- **Location Tracking**: On-demand and background location for workers
+- **Attendance System**: Daily worker count and attendance management
+- **Notification Center**: Real-time notifications for all activities
+
+### Technical Features
 - **Modern UI**: Built with Jetpack Compose for declarative UI
 - **MVVM Architecture**: Clean architecture with separation of concerns
 - **Offline Support**: Local caching with Room Database
 - **Dependency Injection**: Hilt for dependency management
-- **Navigation**: Compose Navigation with bottom navigation bar
-- **Reactive Programming**: Kotlin Coroutines and Flow
-- **Network Layer**: Retrofit for API communication
+- **Firebase Integration**: Auth, Firestore, Storage, Cloud Functions
 - **Material Design 3**: Following latest Material Design guidelines
 
-## 📱 Screens
+## 📱 User Roles
 
-1. **Home Screen**: Displays a list of content items with pull-to-refresh
-2. **Detail Screen**: Shows detailed information about selected items
-3. **Profile Screen**: User profile and settings management
+1. **Contractor**: Manage projects, track expenses/income, monitor workers
+2. **Companion (Worker)**: Check-in/out, view assignments, chat with team
+3. **Hirer**: Post job requirements, find workers, manage postings
 
 ## 🏗️ Architecture
 
@@ -91,48 +104,62 @@ app/
 ## 🔧 Setup Instructions
 
 ### Prerequisites
-- Android Studio Hedgehog | 2023.1.1 or later
-- JDK 17
+- Android Studio Ladybug | 2024.2.1 or later (recommended)
+- JDK 17 (bundled with Android Studio)
 - Android SDK 34
-- Minimum SDK: 24 (Android 7.0)
+- Minimum SDK: 26 (Android 8.0)
+- Firebase project configured
 
 ### Installation
 
-1. Clone the repository:
+1. **Clone the repository:**
 ```bash
-git clone <repository-url>
-cd CEMApp
+git clone https://github.com/nitu01019/appiey.git
+cd appiey
 ```
 
-2. Open the project in Android Studio
+2. **Open in Android Studio:**
+   - Open Android Studio
+   - Select "Open an existing project"
+   - Navigate to the cloned `appiey` folder
 
-3. Update the API base URL in `app/src/main/java/com/app/cem/di/AppModule.kt`:
-```kotlin
-.baseUrl("https://your-api-url.com/") // Replace with your actual API URL
-```
+3. **Firebase Setup:**
+   - Create a Firebase project at [Firebase Console](https://console.firebase.google.com)
+   - Enable Authentication (Phone & Google Sign-In)
+   - Enable Firestore Database
+   - Enable Storage
+   - Download `google-services.json` and place it in `app/` folder
 
-4. Sync Gradle files
+4. **Sync & Build:**
+   - Click "Sync Project with Gradle Files"
+   - Wait for dependencies to download
+   - Build the project (Build → Make Project)
 
-5. Build and run the app on an emulator or physical device
+5. **Run:**
+   - Connect an Android device or start an emulator
+   - Click Run (▶️) or press `Shift + F10`
 
 ## 🔑 Configuration
 
-### API Configuration
-Update the base URL in `AppModule.kt`:
-```kotlin
-@Provides
-@Singleton
-fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
-    return Retrofit.Builder()
-        .baseUrl("https://api.example.com/") // Update this
-        .client(okHttpClient)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-}
+### Firebase Configuration
+Place your `google-services.json` file in the `app/` directory. This file contains:
+- Firebase project configuration
+- API keys for authentication
+- Firestore and Storage settings
+
+### Cloud Functions
+Deploy Firebase Cloud Functions for backend operations:
+```bash
+cd functions
+npm install
+firebase deploy --only functions
 ```
 
-### Database Configuration
-The app uses Room Database for local caching. Database name can be changed in `AppModule.kt`.
+### Firestore Security Rules
+Deploy security rules:
+```bash
+firebase deploy --only firestore:rules
+```
 
 ## 🎨 Customization
 
@@ -151,15 +178,28 @@ All user-facing strings are in:
 
 ## 📱 Building the App
 
-### Debug Build
+### Using Android Studio (Recommended)
+1. Open the project in Android Studio
+2. Select Build → Make Project (or press `Ctrl+F9`)
+3. For APK: Build → Build Bundle(s) / APK(s) → Build APK(s)
+
+### Using Command Line
+
+**Debug Build:**
 ```bash
+# On macOS/Linux with Android Studio JDK
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew assembleDebug
 ```
 
-### Release Build
+**Release Build:**
 ```bash
 ./gradlew assembleRelease
 ```
+
+**APK Location:**
+- Debug: `app/build/outputs/apk/debug/app-debug.apk`
+- Release: `app/build/outputs/apk/release/app-release.apk`
 
 ## 🧪 Testing
 
@@ -172,6 +212,15 @@ All user-facing strings are in:
 ```bash
 ./gradlew connectedAndroidTest
 ```
+
+### Test Coverage
+The project includes tests for:
+- Authentication flows (Login, Registration, OTP)
+- Dashboard functionality
+- Chat services (Read receipts, Message deletion, Forwarding)
+- Location tracking
+- Attendance features
+- Cache management
 
 ## 📄 API Integration
 
@@ -193,6 +242,13 @@ The app requires the following permissions:
 - `INTERNET` - For network requests
 - `ACCESS_NETWORK_STATE` - To check network connectivity
 - `POST_NOTIFICATIONS` - For push notifications (Android 13+)
+- `ACCESS_FINE_LOCATION` - For precise location tracking
+- `ACCESS_COARSE_LOCATION` - For approximate location
+- `ACCESS_BACKGROUND_LOCATION` - For background location updates
+- `FOREGROUND_SERVICE` - For location tracking service
+- `CAMERA` - For selfie capture during onboarding
+- `RECORD_AUDIO` - For voice input features
+- `RECEIVE_BOOT_COMPLETED` - For reminder scheduling
 
 ## 📋 ProGuard
 
@@ -216,21 +272,51 @@ For questions or support, please open an issue in the repository.
 
 ## 🎯 Roadmap
 
-- [ ] Implement user authentication
-- [ ] Add search functionality
-- [ ] Implement push notifications
-- [ ] Add dark mode toggle
-- [ ] Implement sharing functionality
-- [ ] Add more unit and integration tests
-- [ ] Implement offline-first architecture improvements
-- [ ] Add analytics integration
+### ✅ Completed
+- [x] Multi-role user authentication (Phone OTP, Google Sign-In)
+- [x] Project management with expense/income tracking
+- [x] Real-time chat system with themes
+- [x] Message forwarding and starring
+- [x] Location tracking (on-demand & background)
+- [x] Attendance system with daily worker count
+- [x] Notification center
+- [x] Voice input for expenses/income
+- [x] Dark mode support
+- [x] Offline caching
+
+### 🔜 Upcoming
+- [ ] Push notifications via FCM
+- [ ] Analytics integration
+- [ ] Multi-language support
+- [ ] Payment integration
+- [ ] Reports export (PDF)
+- [ ] Worker performance metrics
 
 ## 📸 Screenshots
 
-_Add screenshots of your app here_
+_Screenshots coming soon_
+
+## 📚 Documentation
+
+- [Backend Developer Guide](BACKEND_DEVELOPER_GUIDE.md)
+- [Chat System Documentation](CHAT_SYSTEM_DOCUMENTATION.md)
+- [Location Tracking PRD](LOCATION_TRACKING_PRD.md)
+- [Cloud Functions Deployment](CLOUD_FUNCTIONS_DEPLOYMENT.md)
+- [Data Safety Form](DATA_SAFETY_FORM.md)
 
 ## 🙏 Acknowledgments
 
 - Material Design 3 Guidelines
 - Android Developers Documentation
 - Jetpack Compose Community
+- Firebase Documentation
+
+## 📧 Contact
+
+**Developer:** Nitish Bhardwaj  
+**Repository:** [github.com/nitu01019/appiey](https://github.com/nitu01019/appiey)
+
+---
+
+**Version:** v1.0.0-working  
+**Last Updated:** January 2026
