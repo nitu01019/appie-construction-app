@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -54,7 +54,7 @@ fun ChatThemedBackground(
     viewModel: ChatThemeViewModel = hiltViewModel(),
     content: @Composable BoxScope.() -> Unit
 ) {
-    val theme by viewModel.currentTheme.collectAsState()
+    val theme by viewModel.currentTheme.collectAsStateWithLifecycle()
     
     // Initialize with chatId if provided
     androidx.compose.runtime.LaunchedEffect(chatId) {

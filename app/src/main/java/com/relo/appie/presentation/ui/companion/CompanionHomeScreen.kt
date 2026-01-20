@@ -58,10 +58,22 @@ import com.relo.appie.presentation.ui.attendance.ProjectSelectionBottomSheet
 import com.relo.appie.presentation.ui.attendance.ProjectSelectionAction
 import com.relo.appie.presentation.ui.attendance.SelectableProject
 import com.relo.appie.presentation.ui.companion.WorkerCountSubmitState
+import com.relo.appie.presentation.components.UnreadBadge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import com.relo.appie.util.rememberHapticFeedback
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// 🚀 COMPANION HOME SCREEN - OPTIMIZED for Butter-Smooth Performance + Haptic Feedback
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// Performance Optimizations:
+// 1. Lifecycle-aware state collection (pauses when not visible)
+// 2. Remember callbacks to prevent recomposition
+// 3. Haptic feedback on all actions for premium feel
+// 4. derivedStateOf for computed values
+// ═══════════════════════════════════════════════════════════════════════════════════════════
 
 // 🎨 PROFESSIONAL PALETTE - Clean & Modern
 private val BackgroundWhite = Color(0xFFF8F9FA) // Slightly cooler white
@@ -98,6 +110,7 @@ fun CompanionHomeScreen(
     onNavigateToFindWork: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     onNavigateToChat: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {}, // Separate notification center navigation
     onNavigateToSettings: () -> Unit = {},
     onNavigateToPrivacyPolicy: () -> Unit = {},
     viewModel: CompanionViewModel = hiltViewModel()
@@ -117,12 +130,32 @@ fun CompanionHomeScreen(
     val selectedProjectId by viewModel.selectedProjectId.collectAsStateWithLifecycle()
     val selectedProjectName by viewModel.selectedProjectName.collectAsStateWithLifecycle()
     val assignedProjects by viewModel.preRenderedProjects.collectAsStateWithLifecycle()
+    val skipDialogsAndCheckout by viewModel.skipDialogsAndCheckout.collectAsStateWithLifecycle()
+    val checkoutFlowMessage by viewModel.checkoutFlowMessage.collectAsStateWithLifecycle()
     
     // Track if we need to capture photo after worker count submission
     var pendingCheckoutAfterWorkerCount by remember { mutableStateOf(false) }
     
     val context = LocalContext.current
+    
+    // ═══════════════════════════════════════════════════════════════════════
+    // 🔔 CHECKOUT FLOW TOAST NOTIFICATIONS
+    // Show toast messages for different checkout scenarios
+    // ═══════════════════════════════════════════════════════════════════════
+    LaunchedEffect(checkoutFlowMessage) {
+        checkoutFlowMessage?.let { message ->
+            android.widget.Toast.makeText(
+                context,
+                message,
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            viewModel.clearCheckoutFlowMessage()
+        }
+    }
     val scope = rememberCoroutineScope()
+    
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
     
     // ═══════════════════════════════════════════════════════════════════════
     // PLAY STORE COMPLIANCE: Location Consent Dialog
@@ -512,6 +545,27 @@ fun CompanionHomeScreen(
         }
     }
     
+    // ═══════════════════════════════════════════════════════════════════════
+    // 🎯 HANDLE DIRECT CHECKOUT (No projects assigned - skip dialogs)
+    // When companion has no assigned projects, skip worker count dialog
+    // and directly start camera flow for checkout
+    // ═══════════════════════════════════════════════════════════════════════
+    LaunchedEffect(skipDialogsAndCheckout) {
+        if (skipDialogsAndCheckout) {
+            android.util.Log.d("CompanionHome", "📋 No projects assigned - starting direct checkout camera flow")
+            viewModel.resetSkipDialogsFlag()
+            isProcessing = true
+            // Show toast notification
+            android.widget.Toast.makeText(
+                context,
+                "No project assigned. Taking checkout photo...",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            // Directly start the camera flow for checkout
+            startGatedAction("CHECKOUT")
+        }
+    }
+    
     // Show AutoCaptureCameraScreen when camera is needed
     if (showCamera && pendingAction != null) {
         AutoCaptureCameraScreen(
@@ -569,8 +623,10 @@ fun CompanionHomeScreen(
                 CompanionTopBar(
                     workerName = workerName,
                     workerPhoto = workerPhoto,
+                    unreadCount = totalChatUnreadCount,
                     onMenuClick = { scope.launch { drawerState.open() } },
-                    onProfileClick = onNavigateToProfile
+                    onProfileClick = onNavigateToProfile,
+                    onNotificationClick = onNavigateToNotifications // Navigate to notification center (NOT chat)
                 )
             },
             floatingActionButton = {
@@ -588,75 +644,163 @@ fun CompanionHomeScreen(
                 }
             }
         ) { paddingValues ->
+            // ═══════════════════════════════════════════════════════════════════
+            // 🚀 LANDSCAPE MODE DETECTION - Adaptive layout for companion screen
+            // ═══════════════════════════════════════════════════════════════════
+            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val horizontalPadding = if (isLandscape) 24.dp else 16.dp
+            val verticalPadding = if (isLandscape) 8.dp else 16.dp
+            val itemSpacing = if (isLandscape) 12.dp else 16.dp
+            
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
                     .background(BackgroundWhite)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-            
-            // Status Card - pure function of sealed state (using stable state to prevent flicker)
-            StatusCard(
-                uiState = stableUiState,
-                checkInTime = checkInTime,
-                elapsedSeconds = elapsedSeconds
-            )
-            
-            // Action Buttons - pure function of sealed state (using stable state to prevent flicker)
-            ActionButtonsRow(
-                uiState = stableUiState,
-                isProcessing = isProcessing,
-                onCheckIn = {
-                    android.util.Log.d("CompanionHome", "🟢 CHECK-IN CLICKED! uiState=$uiState")
-                    isProcessing = true
-                    startGatedAction("CHECKIN")
-                },
-                onCheckOut = {
-                    android.util.Log.d("CompanionHome", "🔴 CHECK-OUT CLICKED! uiState=$uiState")
-                    // 🎯 NEW FLOW: Show project selection / worker count BEFORE camera
-                    // This ensures manager gets daily worker count before checkout completes
-                    viewModel.initiateCheckout()
-                }
-            )
-            
-            // Debug: Log current state
-            android.util.Log.d("CompanionHome", "📊 State: uiState=$uiState, isProcessing=$isProcessing")
-            
-            // Earnings Dashboard
-            EarningsDashboard(
-                dailyWage = when (val state = profileState) {
-                    is UiState.Success -> state.data?.dailyWage ?: 0.0
-                    else -> 0.0
-                },
-                todayEarnings = when (val state = profileState) {
-                    is UiState.Success -> state.data?.todayEarnings ?: 0.0
-                    else -> 0.0
-                },
-                weekEarnings = when (val state = profileState) {
-                    is UiState.Success -> state.data?.thisWeekEarnings ?: 0.0
-                    else -> 0.0
-                },
-                monthEarnings = when (val state = profileState) {
-                    is UiState.Success -> state.data?.thisMonthEarnings ?: 0.0
-                    else -> 0.0
-                }
-            )
-            
-                    // Stats Grid
-                    StatsGrid(
-                        daysWorked = profileData?.totalDaysWorked ?: 0,
-                        weekDays = profileData?.thisWeekDays ?: 0,
-                        monthDays = profileData?.thisMonthDays ?: 0
-                    )
-                    
-                    Spacer(modifier = Modifier.height(80.dp))
+                if (isLandscape) {
+                    // ═══════════════════════════════════════════════════════════════
+                    // LANDSCAPE: Two-column layout - Status/Actions on left, Stats on right
+                    // ═══════════════════════════════════════════════════════════════
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Left Column: Status Card + Action Buttons
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(itemSpacing)
+                        ) {
+                            // Status Card
+                            StatusCard(
+                                uiState = stableUiState,
+                                checkInTime = checkInTime,
+                                elapsedSeconds = elapsedSeconds
+                            )
+                            
+                            // Action Buttons
+                            ActionButtonsRow(
+                                uiState = stableUiState,
+                                isProcessing = isProcessing,
+                                onCheckIn = {
+                                    android.util.Log.d("CompanionHome", "🟢 CHECK-IN CLICKED! uiState=$uiState")
+                                    isProcessing = true
+                                    startGatedAction("CHECKIN")
+                                },
+                                onCheckOut = {
+                                    android.util.Log.d("CompanionHome", "🔴 CHECK-OUT CLICKED! uiState=$uiState")
+                                    viewModel.initiateCheckout()
+                                }
+                            )
+                        }
+                        
+                        // Right Column: Earnings Dashboard + Stats Grid
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(itemSpacing)
+                        ) {
+                            // Earnings Dashboard
+                            EarningsDashboard(
+                                dailyWage = when (val state = profileState) {
+                                    is UiState.Success -> state.data?.dailyWage ?: 0.0
+                                    else -> 0.0
+                                },
+                                todayEarnings = when (val state = profileState) {
+                                    is UiState.Success -> state.data?.todayEarnings ?: 0.0
+                                    else -> 0.0
+                                },
+                                weekEarnings = when (val state = profileState) {
+                                    is UiState.Success -> state.data?.thisWeekEarnings ?: 0.0
+                                    else -> 0.0
+                                },
+                                monthEarnings = when (val state = profileState) {
+                                    is UiState.Success -> state.data?.thisMonthEarnings ?: 0.0
+                                    else -> 0.0
+                                }
+                            )
+                            
+                            // Stats Grid
+                            StatsGrid(
+                                daysWorked = profileData?.totalDaysWorked ?: 0,
+                                weekDays = profileData?.thisWeekDays ?: 0,
+                                monthDays = profileData?.thisMonthDays ?: 0
+                            )
+                            
+                            Spacer(modifier = Modifier.height(40.dp))
+                        }
+                    }
+                } else {
+                    // ═══════════════════════════════════════════════════════════════
+                    // PORTRAIT: Original single-column vertical layout
+                    // ═══════════════════════════════════════════════════════════════
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                        verticalArrangement = Arrangement.spacedBy(itemSpacing)
+                    ) {
+                        // Status Card
+                        StatusCard(
+                            uiState = stableUiState,
+                            checkInTime = checkInTime,
+                            elapsedSeconds = elapsedSeconds
+                        )
+                        
+                        // Action Buttons
+                        ActionButtonsRow(
+                            uiState = stableUiState,
+                            isProcessing = isProcessing,
+                            onCheckIn = {
+                                android.util.Log.d("CompanionHome", "🟢 CHECK-IN CLICKED! uiState=$uiState")
+                                isProcessing = true
+                                startGatedAction("CHECKIN")
+                            },
+                            onCheckOut = {
+                                android.util.Log.d("CompanionHome", "🔴 CHECK-OUT CLICKED! uiState=$uiState")
+                                viewModel.initiateCheckout()
+                            }
+                        )
+                        
+                        // Debug: Log current state
+                        android.util.Log.d("CompanionHome", "📊 State: uiState=$uiState, isProcessing=$isProcessing")
+                        
+                        // Earnings Dashboard
+                        EarningsDashboard(
+                            dailyWage = when (val state = profileState) {
+                                is UiState.Success -> state.data?.dailyWage ?: 0.0
+                                else -> 0.0
+                            },
+                            todayEarnings = when (val state = profileState) {
+                                is UiState.Success -> state.data?.todayEarnings ?: 0.0
+                                else -> 0.0
+                            },
+                            weekEarnings = when (val state = profileState) {
+                                is UiState.Success -> state.data?.thisWeekEarnings ?: 0.0
+                                else -> 0.0
+                            },
+                            monthEarnings = when (val state = profileState) {
+                                is UiState.Success -> state.data?.thisMonthEarnings ?: 0.0
+                                else -> 0.0
+                            }
+                        )
+                        
+                        // Stats Grid
+                        StatsGrid(
+                            daysWorked = profileData?.totalDaysWorked ?: 0,
+                            weekDays = profileData?.thisWeekDays ?: 0,
+                            monthDays = profileData?.thisMonthDays ?: 0
+                        )
+                        
+                        Spacer(modifier = Modifier.height(80.dp))
+                    }
                 }
             }
         }
@@ -1135,9 +1279,16 @@ private fun ActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     
-    // Subtle Scale
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
+    // 🚀 OPTIMIZED: Subtle Scale with faster response
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && isEnabled) 0.98f else 1f,
+        targetValue = if (isPressed && isEnabled) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "buttonScale"
     )
     
@@ -1650,8 +1801,10 @@ private suspend fun getAddressFromLocation(
 private fun CompanionTopBar(
     workerName: String,
     workerPhoto: String,
+    unreadCount: Int = 0,
     onMenuClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onNotificationClick: () -> Unit = {}
 ) {
     TopAppBar(
         title = {
@@ -1715,12 +1868,24 @@ private fun CompanionTopBar(
             }
         },
         actions = {
-            IconButton(onClick = { /* Notifications */ }) {
-                Icon(
-                    imageVector = Icons.Outlined.Notifications,
-                    contentDescription = "Notifications",
-                    tint = TextBlack
-                )
+            // Notification icon with unread badge
+            Box {
+                IconButton(onClick = onNotificationClick) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = "Notifications",
+                        tint = TextBlack
+                    )
+                }
+                // Show badge if there are unread notifications
+                if (unreadCount > 0) {
+                    UnreadBadge(
+                        count = unreadCount,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-4).dp, y = 8.dp)
+                    )
+                }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(

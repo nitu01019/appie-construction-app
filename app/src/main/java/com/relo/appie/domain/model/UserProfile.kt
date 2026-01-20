@@ -1,5 +1,12 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
+
+/**
+ * User profile data - marked @Immutable for Compose stability
+ * This prevents unnecessary recompositions when UserProfile is passed to Composables
+ */
+@Immutable
 data class UserProfile(
     val id: String = "",
     val userId: String = "",

@@ -17,6 +17,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import com.relo.appie.data.notification.ChatNotificationManager
+import com.relo.appie.data.notification.ChatNotification
+import com.relo.appie.data.notification.ChatType
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -26,7 +31,6 @@ import kotlinx.coroutines.tasks.await
  * SCALABILITY: Uses FCM Topics for O(1) message delivery
  * 
  * Topics:
- * - global_chat_{managerId}   → All companions of a manager
  * - project_chat_{projectId}  → All members of a project
  * 
  * Flow:
@@ -40,7 +44,11 @@ import kotlinx.coroutines.tasks.await
  * - Firestore triggers are lightweight
  * ═══════════════════════════════════════════════════════════════════════════════
  */
+@AndroidEntryPoint
 class MessagingService : FirebaseMessagingService() {
+
+    @Inject
+    lateinit var chatNotificationManager: ChatNotificationManager
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -64,18 +72,9 @@ class MessagingService : FirebaseMessagingService() {
          * @param managerId Manager's ID (for companions) or own ID (for managers)
          * @param projectIds List of project IDs the user is part of
          */
+        @Suppress("UNUSED_PARAMETER")
         fun subscribeToTopics(userId: String, managerId: String, projectIds: List<String> = emptyList()) {
             val messaging = FirebaseMessaging.getInstance()
-            
-            // Subscribe to global chat topic
-            val globalTopic = "global_chat_$managerId"
-            messaging.subscribeToTopic(globalTopic)
-                .addOnSuccessListener {
-                    android.util.Log.d(TAG, "✅ Subscribed to $globalTopic")
-                }
-                .addOnFailureListener { e ->
-                    android.util.Log.e(TAG, "❌ Failed to subscribe to $globalTopic: ${e.message}")
-                }
             
             // Subscribe to project chat topics
             projectIds.forEach { projectId ->
@@ -111,12 +110,9 @@ class MessagingService : FirebaseMessagingService() {
          * Unsubscribe from all topics.
          * Call on logout.
          */
+        @Suppress("UNUSED_PARAMETER")
         fun unsubscribeFromAllTopics(managerId: String?, projectIds: List<String> = emptyList()) {
             val messaging = FirebaseMessaging.getInstance()
-            
-            managerId?.let {
-                messaging.unsubscribeFromTopic("global_chat_$it")
-            }
             
             projectIds.forEach { projectId ->
                 messaging.unsubscribeFromTopic("project_chat_$projectId")
@@ -208,16 +204,97 @@ class MessagingService : FirebaseMessagingService() {
         val type = data["type"] ?: "CHAT"
         
         when (type) {
-            "CHECKIN", "CHECKOUT", "ATTENDANCE" -> showAttendanceNotification(data)
+            // ═══════════════════════════════════════════════════════════════════════
+            // ATTENDANCE NOTIFICATIONS - Individual & Batch
+            // ═══════════════════════════════════════════════════════════════════════
+            "CHECKIN", "CHECKOUT", "ATTENDANCE", "CHECK_IN", "CHECK_OUT" -> showAttendanceNotification(data)
+            
+            // Batch delivery when manager comes online after being offline
+            "BATCH_DELIVERY" -> showBatchDeliveryNotification(data)
+            
+            // On-demand location request
             com.relo.appie.data.location.OnDemandLocation.FCM_TYPE -> showOnDemandLocationRequest(data)
+            
+            // Job application notification
             "APPLICATION" -> showApplicationNotification(data)
+            
+            // Chat message notification
             "CHAT_MESSAGE" -> {
                 // Mark message as DELIVERED when FCM notification arrives
                 markMessageAsDelivered(data)
                 showChatNotification(data)
             }
+            
+            // Default fallback
             else -> showChatNotification(data)
         }
+    }
+    
+    /**
+     * Show batch delivery notification when manager comes online
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════
+     * BATCH DELIVERY NOTIFICATION
+     * ═══════════════════════════════════════════════════════════════════════════
+     * Shown when manager was offline and multiple workers checked in/out.
+     * Displays summary: "5 notifications while you were away"
+     */
+    private fun showBatchDeliveryNotification(data: Map<String, String>) {
+        createAttendanceChannel()
+        
+        val count = data["count"]?.toIntOrNull() ?: 0
+        val title = data["title"] ?: "📬 $count notifications while you were away"
+        val message = data["body"] ?: data["message"] ?: "Tap to view attendance updates"
+        
+        android.util.Log.d(TAG, "═══════════════════════════════════════════════════════════")
+        android.util.Log.d(TAG, "📬 BATCH DELIVERY NOTIFICATION")
+        android.util.Log.d(TAG, "   Count: $count notifications")
+        android.util.Log.d(TAG, "═══════════════════════════════════════════════════════════")
+        
+        // Deep link to notification center / attendance dashboard
+        val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("navigateTo", "notifications")
+            putExtra("batchDelivery", true)
+            putExtra("notificationCount", count)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            "batch_delivery".hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Full-screen intent for maximum visibility
+        val fullScreenIntent = PendingIntent.getActivity(
+            this,
+            "batch_delivery_full".hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(this, ATTENDANCE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION))
+            .setVibrate(longArrayOf(0, 300, 150, 300))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setFullScreenIntent(fullScreenIntent, true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setNumber(count) // Show count badge
+            .build()
+
+        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify("batch_delivery".hashCode(), notification)
+        
+        android.util.Log.d(TAG, "🔔 Batch delivery notification shown: $count notifications")
     }
     
     /**
@@ -238,7 +315,7 @@ class MessagingService : FirebaseMessagingService() {
         val messageId = data["messageId"] ?: return
         val chatType = data["chatType"] ?: return
         val projectId = data["projectId"]
-        val managerId = data["managerId"]
+        @Suppress("UNUSED_VARIABLE") val managerId = data["managerId"]
         
         android.util.Log.d(TAG, "📨 Marking message as DELIVERED: $messageId")
         
@@ -251,14 +328,6 @@ class MessagingService : FirebaseMessagingService() {
                             .collection("projects")
                             .document(projectId)
                             .collection("chat_messages")
-                            .document(messageId)
-                    }
-                    "GLOBAL" -> {
-                        if (managerId.isNullOrEmpty()) return@launch
-                        FirebaseFirestore.getInstance()
-                            .collection("managers")
-                            .document(managerId)
-                            .collection("global_chat_messages")
                             .document(messageId)
                     }
                     else -> return@launch
@@ -463,6 +532,12 @@ class MessagingService : FirebaseMessagingService() {
     
     /**
      * Show chat message notification
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════
+     * DUAL NOTIFICATION SYSTEM:
+     * 1. On-screen popup (via ChatNotificationManager) - 3 second display
+     * 2. System notification tray (fallback after popup auto-dismiss)
+     * ═══════════════════════════════════════════════════════════════════════════
      */
     private fun showChatNotification(data: Map<String, String>) {
         createChatChannel()
@@ -471,7 +546,49 @@ class MessagingService : FirebaseMessagingService() {
         val messageText = data["messageText"] ?: "You have a new message"
         val chatId = data["chatId"] ?: ""
         val senderId = data["senderId"] ?: ""
-
+        val messageId = data["messageId"] ?: System.currentTimeMillis().toString()
+        val chatType = data["chatType"] ?: "GLOBAL"
+        val chatName = data["chatName"] ?: data["projectName"]
+        val senderAvatar = data["senderAvatar"]
+        val isImage = data["isImage"]?.toBoolean() ?: false
+        val isVoice = data["isVoice"]?.toBoolean() ?: false
+        
+        // ═══════════════════════════════════════════════════════════════════════
+        // TRIGGER ON-SCREEN POPUP via ChatNotificationManager
+        // ═══════════════════════════════════════════════════════════════════════
+        try {
+            if (::chatNotificationManager.isInitialized) {
+                val chatNotification = ChatNotification(
+                    messageId = messageId,
+                    chatId = chatId,
+                    chatType = when (chatType.uppercase()) {
+                        "PROJECT" -> ChatType.PROJECT
+                        "DIRECT" -> ChatType.DIRECT
+                        else -> ChatType.PROJECT // Default to PROJECT chat (GLOBAL removed)
+                    },
+                    chatName = chatName,
+                    senderId = senderId,
+                    senderName = senderName,
+                    senderAvatar = senderAvatar,
+                    messagePreview = messageText,
+                    timestamp = System.currentTimeMillis(),
+                    isImage = isImage,
+                    isVoice = isVoice
+                )
+                
+                // Show on-screen popup (will auto-move to system tray after 3 seconds)
+                chatNotificationManager.showNotification(chatNotification)
+                
+                android.util.Log.d(TAG, "📱 Chat popup triggered for: $senderName")
+                return // ChatNotificationManager handles system notification after timeout
+            }
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Failed to show chat popup: ${e.message}")
+        }
+        
+        // ═══════════════════════════════════════════════════════════════════════
+        // FALLBACK: Direct system notification if ChatNotificationManager unavailable
+        // ═══════════════════════════════════════════════════════════════════════
         val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("chatId", chatId)

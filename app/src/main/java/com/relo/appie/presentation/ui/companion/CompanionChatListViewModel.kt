@@ -36,11 +36,24 @@ import javax.inject.Inject
 class CompanionChatListViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
     private val auth: FirebaseAuth,
+    private val companionSessionManager: com.relo.appie.data.session.CompanionSessionManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
+    /**
+     * Get current user ID - supports both Firebase Auth (managers) and Companion Session (workers)
+     * Priority: Firebase Auth > Companion Session (for OTP-logged workers)
+     */
     private val currentUserId: String
-        get() = auth.currentUser?.uid ?: ""
+        get() {
+            // First try Firebase Auth
+            val firebaseUid = auth.currentUser?.uid
+            if (!firebaseUid.isNullOrEmpty()) {
+                return firebaseUid
+            }
+            // Fallback to Companion Session (for workers logged in via OTP)
+            return companionSessionManager.getWorkerId() ?: ""
+        }
     
     // Persistent cache using SharedPreferences
     private val prefs by lazy { 
@@ -66,9 +79,7 @@ class CompanionChatListViewModel @Inject constructor(
             withContext(Dispatchers.IO) {
                 try {
                     val cachedJson = prefs.getString("project_chats", null)
-                    val globalUnread = prefs.getInt("global_unread", 0)
-                    val globalLastMsg = prefs.getString("global_last_msg", null)
-                    val globalLastTime = prefs.getLong("global_last_time", 0)
+                    // Global chat removed - no longer caching global chat data
                     
                     if (cachedJson != null) {
                         val type = object : TypeToken<List<ProjectChatItem>>() {}.type
@@ -77,9 +88,6 @@ class CompanionChatListViewModel @Inject constructor(
                         // Show cached data immediately (no loading state)
                         _uiState.value = CompanionChatListUiState(
                             isLoading = false, // No skeleton - show cached data
-                            globalChatUnreadCount = globalUnread,
-                            globalChatLastMessage = globalLastMsg,
-                            globalChatLastMessageTime = globalLastTime.takeIf { it > 0 },
                             projectChats = cachedChats
                         )
                         android.util.Log.d("CompanionChatList", "Loaded ${cachedChats.size} chats from cache")
@@ -101,9 +109,6 @@ class CompanionChatListViewModel @Inject constructor(
                     val json = gson.toJson(state.projectChats)
                     prefs.edit()
                         .putString("project_chats", json)
-                        .putInt("global_unread", state.globalChatUnreadCount)
-                        .putString("global_last_msg", state.globalChatLastMessage)
-                        .putLong("global_last_time", state.globalChatLastMessageTime ?: 0)
                         .apply()
                     android.util.Log.d("CompanionChatList", "Saved ${state.projectChats.size} chats to cache")
                 } catch (e: Exception) {
@@ -120,7 +125,7 @@ class CompanionChatListViewModel @Inject constructor(
     private fun loadChatFolders() {
         viewModelScope.launch {
             // Only show loading if cache is empty
-            if (_uiState.value.projectChats.isEmpty() && _uiState.value.globalChatLastMessage == null) {
+            if (_uiState.value.projectChats.isEmpty()) {
                 _uiState.value = _uiState.value.copy(isLoading = true)
             }
             
@@ -130,8 +135,7 @@ class CompanionChatListViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(isLoading = false)
                 }
                 .collect { folders ->
-                    // Separate global chat from project chats
-                    val globalFolder = folders.firstOrNull { it.type == ChatFolderType.GLOBAL }
+                    // Only project chats (global chat removed)
                     val projectFolders = folders.filter { it.type == ChatFolderType.PROJECT }
                     
                     // Convert to UI model
@@ -147,9 +151,6 @@ class CompanionChatListViewModel @Inject constructor(
                     
                     val newState = CompanionChatListUiState(
                         isLoading = false,
-                        globalChatUnreadCount = globalFolder?.unreadCount ?: 0,
-                        globalChatLastMessage = globalFolder?.lastMessage,
-                        globalChatLastMessageTime = globalFolder?.lastMessageTime?.takeIf { it > 0 },
                         projectChats = projectChats
                     )
                     
@@ -171,7 +172,9 @@ class CompanionChatListViewModel @Inject constructor(
     /**
      * Mark chat as read - clears unread count badge
      * Called when user opens a specific chat
+     * Note: Global chat removed - only project chats supported
      */
+    @Suppress("UNUSED_PARAMETER")
     fun markChatAsRead(chatId: String, isGlobalChat: Boolean = false) {
         viewModelScope.launch {
             try {
@@ -180,37 +183,22 @@ class CompanionChatListViewModel @Inject constructor(
                 
                 val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
                 
-                if (isGlobalChat) {
-                    // Clear global chat unread count
-                    firestore.collection("chat_unread")
-                        .document(userId)
-                        .update("globalChatUnread", 0)
-                        .addOnSuccessListener {
-                            android.util.Log.d("CompanionChatList", "✅ Marked global chat as read")
-                            // Update local state immediately
-                            _uiState.value = _uiState.value.copy(globalChatUnreadCount = 0)
-                        }
-                        .addOnFailureListener { e ->
-                            android.util.Log.e("CompanionChatList", "Failed to mark global chat as read: ${e.message}")
-                        }
-                } else {
-                    // Clear project chat unread count
-                    firestore.collection("chat_unread")
-                        .document(userId)
-                        .update("projectChatsUnread.$chatId", com.google.firebase.firestore.FieldValue.delete())
-                        .addOnSuccessListener {
-                            android.util.Log.d("CompanionChatList", "✅ Marked project chat $chatId as read")
-                            // Update local state immediately
-                            _uiState.value = _uiState.value.copy(
-                                projectChats = _uiState.value.projectChats.map { chat ->
-                                    if (chat.projectId == chatId) chat.copy(unreadCount = 0) else chat
-                                }
-                            )
-                        }
-                        .addOnFailureListener { e ->
-                            android.util.Log.e("CompanionChatList", "Failed to mark project chat as read: ${e.message}")
-                        }
-                }
+                // Clear project chat unread count (global chat removed)
+                firestore.collection("chat_unread")
+                    .document(userId)
+                    .update("projectChatsUnread.$chatId", com.google.firebase.firestore.FieldValue.delete())
+                    .addOnSuccessListener {
+                        android.util.Log.d("CompanionChatList", "✅ Marked project chat $chatId as read")
+                        // Update local state immediately
+                        _uiState.value = _uiState.value.copy(
+                            projectChats = _uiState.value.projectChats.map { chat ->
+                                if (chat.projectId == chatId) chat.copy(unreadCount = 0) else chat
+                            }
+                        )
+                    }
+                    .addOnFailureListener { e ->
+                        android.util.Log.e("CompanionChatList", "Failed to mark project chat as read: ${e.message}")
+                    }
             } catch (e: Exception) {
                 android.util.Log.e("CompanionChatList", "Error marking chat as read: ${e.message}")
             }

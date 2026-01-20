@@ -1,5 +1,6 @@
 package com.relo.appie.presentation.ui.project
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,16 +9,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-// import removed: LocalContext not used
 import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +38,11 @@ import com.relo.appie.domain.model.Project
 import com.relo.appie.domain.model.ProjectStatus
 import com.relo.appie.domain.model.UiState
 import com.relo.appie.presentation.components.ProjectListSkeleton
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
+import com.relo.appie.util.rememberHapticFeedback
+
+// 🚀 Premium easing for smooth animations
+private val SmoothEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 
 /**
  * ProjectListScreen - Display all projects
@@ -276,20 +284,54 @@ fun ProjectListScreen(
                 
                 // Success state OR loading with cached data - show the list
                 displayProjects.isNotEmpty() -> {
+                    // 🚀 Smooth scroll state for butter-smooth scrolling
+                    val listState = rememberLazyListState()
+                    val haptic = rememberHapticFeedback()
+                    
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { clip = true }, // GPU acceleration
                         contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        flingBehavior = rememberSmoothFlingBehavior()
                     ) {
-                        // OPTIMIZATION: Use key for efficient recomposition & stable item identity
-                        items(
+                        // 🚀 STAGGERED ANIMATIONS: Each card animates in sequence
+                        itemsIndexed(
                             items = displayProjects,
-                            key = { it.projectId }
-                        ) { project ->
-                            ProjectCard(
-                                project = project,
-                                onClick = { onNavigateToDetail(project.projectId) }
-                            )
+                            key = { _, project -> project.projectId }
+                        ) { index, project ->
+                            // Staggered entry animation
+                            var isVisible by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                kotlinx.coroutines.delay(index * 50L) // 50ms stagger
+                                isVisible = true
+                            }
+                            
+                            AnimatedVisibility(
+                                visible = isVisible,
+                                enter = fadeIn(
+                                    animationSpec = tween(
+                                        durationMillis = 300,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) + slideInVertically(
+                                    initialOffsetY = { 60 },
+                                    animationSpec = tween(
+                                        durationMillis = 350,
+                                        easing = SmoothEasing
+                                    )
+                                )
+                            ) {
+                                ProjectCard(
+                                    project = project,
+                                    onClick = { 
+                                        haptic.light() // 📳 Haptic feedback
+                                        onNavigateToDetail(project.projectId) 
+                                    }
+                                )
+                            }
                         }
                     }
                 }

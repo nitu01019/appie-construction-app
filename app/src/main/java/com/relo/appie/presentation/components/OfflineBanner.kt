@@ -151,7 +151,9 @@ private fun OfflineWarningBanner() {
 
 /**
  * Offline warning with connection type info
+ * @param connectionType Connection type (reserved for future use - show connection details)
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun OfflineWarningBanner(connectionType: ConnectionType) {
     Row(

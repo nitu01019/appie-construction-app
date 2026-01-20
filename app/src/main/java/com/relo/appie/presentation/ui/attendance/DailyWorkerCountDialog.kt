@@ -187,9 +187,6 @@ fun DailyWorkerCountDialog(
     val displayDate = remember {
         SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())
     }
-    val displayDateHindi = remember {
-        SimpleDateFormat("dd MMMM yyyy", Locale("hi", "IN")).format(Date())
-    }
     
     Dialog(
         onDismissRequest = { 

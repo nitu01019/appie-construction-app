@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+// 🚀 Premium easing for smooth notification animations
+private val NotificationSmoothEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+private val NotificationExitEasing = CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f)
+
 /**
  * Realtime Notification Listener
  * 
@@ -52,8 +57,8 @@ fun RealtimeNotificationListener(
     
     var notifications by remember { mutableStateOf<List<ContractorNotification>>(emptyList()) }
     val firestore = remember { FirebaseFirestore.getInstance() }
-    val cacheScope = rememberCoroutineScope()
-    val context = LocalContext.current
+    @Suppress("UNUSED_VARIABLE") val cacheScope = rememberCoroutineScope()
+    @Suppress("UNUSED_VARIABLE") val context = LocalContext.current
     
     // Track seen notification IDs to avoid duplicate local notifications
     val seenNotificationIds = remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -93,40 +98,15 @@ fun RealtimeNotificationListener(
                 android.util.Log.d("NotificationListener", "📬 Got ${newNotifications.size} unread notifications")
                 
                 // Check for NEW attendance notifications (not seen before)
+                // NOTE: CHECKIN/CHECKOUT notifications are now handled by CheckInOutNotificationQueueManager
+                // which provides the same popup experience as OTP notifications.
+                // This listener only marks them as seen to avoid duplicate banner displays.
                 newNotifications.forEach { notification ->
                     if (notification.id !in seenNotificationIds.value && 
                         (notification.type == NotificationType.CHECKIN || notification.type == NotificationType.CHECKOUT)) {
-                        // Trigger local notification
-                        showLocalNotification(context, notification)
+                        // Mark as seen - CheckInOutNotificationQueueManager handles the popup and system notification
                         seenNotificationIds.value = seenNotificationIds.value + notification.id
-                        android.util.Log.d("NotificationListener", "🔔 Triggered local notification: ${notification.title}")
-                        
-                        // Cache notification locally for notification center
-                        notificationCache?.let { cache ->
-                            cacheScope.launch {
-                                val cachedNotification = CachedNotification(
-                                    id = notification.id,
-                                    type = when (notification.type) {
-                                        NotificationType.CHECKIN -> NotificationCachePreferences.NotificationType.CHECK_IN
-                                        NotificationType.CHECKOUT -> NotificationCachePreferences.NotificationType.CHECK_OUT
-                                        NotificationType.WORKER_COUNT -> NotificationCachePreferences.NotificationType.WORKER_COUNT
-                                        NotificationType.LOGIN_REQUEST -> NotificationCachePreferences.NotificationType.OTP_REQUEST
-                                        else -> NotificationCachePreferences.NotificationType.GENERAL
-                                    },
-                                    title = notification.title,
-                                    message = notification.message,
-                                    timestamp = notification.timestamp?.toDate()?.time ?: System.currentTimeMillis(),
-                                    isRead = false,
-                                    data = mapOf(
-                                        "companionId" to (notification.companionId ?: ""),
-                                        "projectId" to (notification.projectId ?: ""),
-                                        "companionName" to (notification.companionName ?: "")
-                                    )
-                                )
-                                cache.addNotification(cachedNotification)
-                                android.util.Log.d("NotificationListener", "💾 Cached notification: ${notification.title}")
-                            }
-                        }
+                        android.util.Log.d("NotificationListener", "📝 Check-in/out handled by CheckInOutNotificationQueueManager: ${notification.title}")
                     }
                 }
                 
@@ -142,28 +122,58 @@ fun RealtimeNotificationListener(
         }
     }
     
-    // Display Notifications
+    // Display Notifications with smooth RIGHT-TO-LEFT slide animation
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        notifications.forEach { notification ->
-            AnimatedVisibility(
-                visible = true,
-                enter = slideInVertically() + fadeIn(),
-                exit = slideOutVertically() + fadeOut()
-            ) {
-                NotificationBanner(
-                    notification = notification,
-                    onDismiss = {
-                        // Mark as read in Firestore
-                        firestore.collection("users")
-                            .document(contractorId)
-                            .collection("notifications")
-                            .document(notification.id)
-                            .update("read", true)
-                    }
-                )
+        notifications.forEachIndexed { index, notification ->
+            key(notification.id) {
+                // 🚀 Staggered entry for multiple notifications
+                var isVisible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(index * 100L) // Stagger each notification
+                    isVisible = true
+                }
+                
+                AnimatedVisibility(
+                    visible = isVisible,
+                    // 🚀 SMOOTH RIGHT-TO-LEFT SLIDE - Premium WhatsApp/iOS style
+                    enter = slideInHorizontally(
+                        initialOffsetX = { fullWidth -> fullWidth }, // Slide from RIGHT
+                        animationSpec = tween(
+                            durationMillis = 350,
+                            easing = NotificationSmoothEasing
+                        )
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = 220,
+                            delayMillis = 60
+                        )
+                    ),
+                    // 🚀 SMOOTH EXIT TO RIGHT - Dismiss animation
+                    exit = slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> fullWidth }, // Slide to RIGHT
+                        animationSpec = tween(
+                            durationMillis = 280,
+                            easing = NotificationExitEasing
+                        )
+                    ) + fadeOut(
+                        animationSpec = tween(durationMillis = 150)
+                    )
+                ) {
+                    NotificationBanner(
+                        notification = notification,
+                        onDismiss = {
+                            // Mark as read in Firestore
+                            firestore.collection("users")
+                                .document(contractorId)
+                                .collection("notifications")
+                                .document(notification.id)
+                                .update("read", true)
+                        }
+                    )
+                }
             }
         }
     }

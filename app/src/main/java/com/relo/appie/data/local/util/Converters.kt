@@ -1,10 +1,21 @@
 package com.relo.appie.data.local.util
 
 import androidx.room.TypeConverter
+import com.relo.appie.data.local.entity.AttendanceType
+import com.relo.appie.data.local.entity.QueueStatus
 import com.relo.appie.domain.model.MessageStatus
 import com.relo.appie.domain.model.MessageType
 
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * ROOM TYPE CONVERTERS - Enum to String conversion for Room Database
+ * ═══════════════════════════════════════════════════════════════════════════════
+ */
 class Converters {
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // MESSAGE CONVERTERS
+    // ═══════════════════════════════════════════════════════════════════════════
 
     @TypeConverter
     fun fromMessageType(value: MessageType): String {
@@ -31,6 +42,38 @@ class Converters {
             MessageStatus.valueOf(value)
         } catch (e: Exception) {
             MessageStatus.PENDING // Fallback
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ATTENDANCE QUEUE CONVERTERS
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    @TypeConverter
+    fun fromAttendanceType(value: AttendanceType): String {
+        return value.name
+    }
+
+    @TypeConverter
+    fun toAttendanceType(value: String): AttendanceType {
+        return try {
+            AttendanceType.valueOf(value)
+        } catch (e: Exception) {
+            AttendanceType.CHECK_IN // Fallback
+        }
+    }
+
+    @TypeConverter
+    fun fromQueueStatus(value: QueueStatus): String {
+        return value.name
+    }
+
+    @TypeConverter
+    fun toQueueStatus(value: String): QueueStatus {
+        return try {
+            QueueStatus.valueOf(value)
+        } catch (e: Exception) {
+            QueueStatus.PENDING // Fallback
         }
     }
 }

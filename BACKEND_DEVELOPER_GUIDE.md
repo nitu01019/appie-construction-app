@@ -343,4 +343,191 @@ For questions about this codebase:
 
 ---
 
+## 🔔 Notification System Architecture
+
+### Overview
+The notification system supports **BOTH** user types with real-time popups and badge counts:
+- **Managers**: Firebase Auth users - receive OTP requests & chat notifications
+- **Companions**: OTP-authenticated workers - receive chat notifications only
+
+### Architecture Diagram
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        NOTIFICATION FLOW                                 │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│  ┌──────────────────┐      ┌──────────────────┐      ┌───────────────┐  │
+│  │   FIRESTORE      │      │  NOTIFICATION    │      │    UI LAYER   │  │
+│  │                  │      │   MANAGERS       │      │               │  │
+│  │ users/{userId}   │─────▶│                  │─────▶│ Popup Overlay │  │
+│  │   globalChatUnread│     │ ChatNotification │      │ Badge Count   │  │
+│  │   projectChatsUnread│   │ Manager          │      │ TopBar Icons  │  │
+│  │                  │      │                  │      │               │  │
+│  │ otp_requests/    │─────▶│ OtpNotification  │─────▶│ OTP Popup     │  │
+│  │                  │      │ QueueManager     │      │               │  │
+│  └──────────────────┘      └──────────────────┘      └───────────────┘  │
+│                                                                          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Key Files
+| File | Purpose | User Type |
+|------|---------|-----------|
+| `ChatNotificationManager.kt` | Chat popups & unread badges | Both |
+| `OtpNotificationQueueManager.kt` | OTP request notifications | Manager only |
+| `ChatNotificationPopup.kt` | UI popup component | Both |
+| `UnreadBadge.kt` | Badge count component | Both |
+
+### Scalability Design (Millions of Users)
+
+#### 1. Efficient Firestore Listeners
+```kotlin
+// ONE listener per user - not per chat
+unreadListener = firestore.collection("users")
+    .document(userId)  // Single document
+    .addSnapshotListener { snapshot, error ->
+        // Unread counts aggregated server-side
+        val globalUnread = snapshot.getLong("globalChatUnread")
+        val projectUnread = snapshot.get("projectChatsUnread") as Map<String, Long>
+    }
+```
+
+#### 2. Server-Side Aggregation (Cloud Functions)
+```javascript
+// Firebase Cloud Function - updates unread counts atomically
+exports.onNewMessage = functions.firestore
+    .document('global_chat_messages/{messageId}')
+    .onCreate(async (snap, context) => {
+        // Increment unread count for all users EXCEPT sender
+        // Uses batch writes for efficiency
+    });
+```
+
+#### 3. In-Memory Queue (No Database Writes)
+```kotlin
+// Notifications queue in memory - no Firestore writes for UI state
+private val notificationQueue = mutableListOf<ChatNotification>()
+private val shownNotificationIds = ConcurrentHashMap<String, Long>()
+```
+
+#### 4. Automatic Deduplication
+```kotlin
+// Prevents showing same notification twice within 60s
+val lastShown = shownNotificationIds[notification.messageId]
+if (lastShown != null && System.currentTimeMillis() - lastShown < 60_000) {
+    return  // Skip duplicate
+}
+```
+
+### Firestore Schema for Notifications
+
+```
+users/{userId}
+├── globalChatUnread: number          // Count of unread global chat messages
+├── projectChatsUnread: {             // Map of project ID → unread count
+│     "projectId1": 5,
+│     "projectId2": 2
+│   }
+└── lastNotificationRead: timestamp   // For notification center
+
+otp_requests/{requestId}              // Manager-only
+├── workerId: string
+├── workerName: string
+├── requestType: "check_in" | "check_out"
+├── timestamp: timestamp
+├── status: "pending" | "approved" | "rejected"
+└── managerId: string                 // Who should see this
+```
+
+### Adding Notification Support to New Features
+
+1. **Update unread counts in Cloud Functions** (server-side)
+2. **Listen to existing user document** (no new listeners needed)
+3. **Use existing UI components** (`UnreadBadge`, `ChatNotificationPopup`)
+
+### Performance Metrics
+| Metric | Target | Design Choice |
+|--------|--------|---------------|
+| Listeners per user | 1-2 | Single user document listener |
+| Firestore reads/notification | 0 | In-memory queue |
+| Popup display latency | <100ms | StateFlow + Compose |
+| Badge update latency | <500ms | Real-time listener |
+
+---
+
+## 🔄 Session Management
+
+### Dual Authentication System
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     AUTH FLOW DECISION                           │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  App Start → Check Firebase Auth → If logged in → MANAGER flow  │
+│                    ↓                                             │
+│              If not logged in                                    │
+│                    ↓                                             │
+│         Check CompanionSessionManager                            │
+│                    ↓                                             │
+│         If workerId exists → COMPANION flow                      │
+│                    ↓                                             │
+│         Otherwise → Login Screen                                 │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Key Session Classes
+| Class | Purpose | Storage |
+|-------|---------|---------|
+| `FirebaseAuth` | Manager authentication | Firebase |
+| `CompanionSessionManager` | Worker OTP session | SharedPreferences |
+| `ChatContainerManager` | Unified session context | In-memory StateFlow |
+
+### Session Initialization (MainActivity.kt)
+```kotlin
+LaunchedEffect(Unit) {
+    // Check Firebase Auth first (managers)
+    val firebaseUser = FirebaseAuth.getInstance().currentUser
+    if (firebaseUser != null) {
+        otpQueueManager.startListening(firebaseUser.uid)
+        chatNotificationManager.startListening()
+    } else {
+        // Check Companion Session (workers)
+        val companionId = CompanionSessionManager(context).getWorkerId()
+        if (!companionId.isNullOrEmpty()) {
+            chatNotificationManager.startListening()
+        }
+    }
+}
+```
+
+---
+
+## 📱 Modularity Guidelines
+
+### Adding New Features
+1. **Domain Model** → `domain/model/NewFeature.kt`
+2. **Repository Interface** → `domain/repository/NewFeatureRepository.kt`
+3. **Repository Impl** → `data/repository/NewFeatureRepositoryImpl.kt`
+4. **Hilt Provider** → Add to `di/AppModule.kt`
+5. **ViewModel** → `presentation/ui/newfeature/NewFeatureViewModel.kt`
+6. **Screen** → `presentation/ui/newfeature/NewFeatureScreen.kt`
+
+### Code Organization Principle
+```
+feature/
+├── domain/           # Pure Kotlin - no Android deps
+│   ├── model/        # Data classes
+│   └── repository/   # Interfaces only
+├── data/             # Implementation - Android + Firebase
+│   ├── repository/   # Repository implementations
+│   ├── cache/        # Caching logic
+│   └── remote/       # API/Firestore calls
+└── presentation/     # UI - Compose + ViewModels
+    ├── ui/           # Screens
+    └── components/   # Reusable UI
+```
+
+---
+
 *Last Updated: January 2026*

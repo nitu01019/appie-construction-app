@@ -1,15 +1,18 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
  * Project model as per PRD Feature 3: Project Management
+ * @Immutable - Compose stability optimization for project lists
  * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
+@Immutable
 data class Project(
     val projectId: String = "",
     val userId: String = "",
@@ -36,6 +39,7 @@ data class Project(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 data class ProjectPhoto(
     val photoId: String = "",
     val url: String = "",

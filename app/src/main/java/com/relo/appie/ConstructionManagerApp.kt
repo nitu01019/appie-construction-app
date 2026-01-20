@@ -6,6 +6,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.relo.appie.BuildConfig
 import com.relo.appie.data.location.AutoLocationService
+import com.relo.appie.data.network.NetworkConnectivityObserver
+import com.relo.appie.data.notification.NotificationChannelManager
 import com.relo.appie.data.remote.google.GoogleAuthClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,10 @@ import javax.inject.Inject
  * - App comes to foreground
  * - Every 5 minutes while app is open
  * 
+ * NETWORK CONNECTIVITY: Observes network changes and:
+ * - Triggers attendance queue sync when network becomes available
+ * - Provides offline status for UI indicators
+ * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
@@ -39,6 +45,14 @@ class ConstructionManagerApp : Application() {
     // Google Auth Client for pre-warming (INSTANT Google Sign-In)
     @Inject
     lateinit var googleAuthClient: GoogleAuthClient
+    
+    // Network connectivity observer for offline-first sync
+    @Inject
+    lateinit var networkConnectivityObserver: NetworkConnectivityObserver
+    
+    // Notification channel manager - creates all notification channels at startup
+    @Inject
+    lateinit var notificationChannelManager: NotificationChannelManager
     
     private val appScope = CoroutineScope(Dispatchers.IO)
     
@@ -61,6 +75,21 @@ class ConstructionManagerApp : Application() {
                 }
                 
                 // ═══════════════════════════════════════════════════════════════════════════
+                // CREATE NOTIFICATION CHANNELS - Required for Android 8.0+
+                // This ensures all FCM notifications display correctly with proper sounds,
+                // vibration patterns, and priorities. MUST be called at app startup!
+                // ═══════════════════════════════════════════════════════════════════════════
+                try {
+                    delay(300) // Small delay to let Hilt inject dependencies
+                    if (::notificationChannelManager.isInitialized) {
+                        notificationChannelManager.createAllChannels()
+                        android.util.Log.d("ConstructionManagerApp", "📢 Notification channels created - FCM ready!")
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("ConstructionManagerApp", "⚠️ Notification channel creation failed: ${e.message}")
+                }
+                
+                // ═══════════════════════════════════════════════════════════════════════════
                 // PRE-WARM GOOGLE AUTH - Makes "Continue with Google" INSTANT!
                 // This initializes CredentialManager and builds the request in background
                 // so when user clicks sign-in, it's ready immediately (no delay)
@@ -80,6 +109,21 @@ class ConstructionManagerApp : Application() {
                     com.relo.appie.worker.NotificationScheduler.scheduleAllReminders(this@ConstructionManagerApp)
                 } catch (e: Exception) {
                     // Scheduler failed, app will still work
+                }
+                
+                // ═══════════════════════════════════════════════════════════════════════════
+                // START NETWORK CONNECTIVITY OBSERVER - Auto-sync when network available
+                // This enables offline-first attendance: check-ins/check-outs are queued
+                // locally and synced automatically when network is restored
+                // ═══════════════════════════════════════════════════════════════════════════
+                try {
+                    delay(500) // Small delay to let Hilt inject dependencies
+                    if (::networkConnectivityObserver.isInitialized) {
+                        networkConnectivityObserver.startObserving()
+                        android.util.Log.d("ConstructionManagerApp", "🌐 Network observer started - auto-sync enabled")
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("ConstructionManagerApp", "⚠️ Network observer failed: ${e.message}")
                 }
                 
                 // Wait for Hilt to inject dependencies, then fetch location

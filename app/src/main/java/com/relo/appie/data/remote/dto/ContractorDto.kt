@@ -3,6 +3,11 @@ package com.relo.appie.data.remote.dto
 import com.relo.appie.domain.model.Contractor
 import com.google.firebase.firestore.PropertyName
 
+/**
+ * ContractorDto - Data Transfer Object for Firestore
+ * 
+ * Phone number is stored as contact info only - NO OTP verification required.
+ */
 data class ContractorDto(
     @PropertyName("uid")
     val uid: String = "",

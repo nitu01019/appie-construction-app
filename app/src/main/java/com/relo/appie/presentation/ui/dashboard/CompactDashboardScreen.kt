@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +28,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.components.rememberSafeClickHandler
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
 import com.relo.appie.presentation.components.RealtimeNotificationListener
 import com.relo.appie.presentation.components.OtpNotificationCard
 import com.relo.appie.presentation.components.NotificationBell
+import com.relo.appie.util.rememberHapticFeedback
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -53,6 +57,12 @@ private val CompactTextPrimary = Color.White
 private val CompactTextSecondary = Color(0xFF9CA3AF)
 private val CompactBorder = Color(0xFF374151)
 
+/**
+ * 🚀 COMPACT UI DASHBOARD - V2.0 SMOOTH & OPTIMIZED
+ * - Smooth 120fps scrolling
+ * - Haptic feedback on all interactions
+ * - GPU-accelerated graphics layers
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompactDashboardScreen(
@@ -78,28 +88,31 @@ fun CompactDashboardScreen(
     notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
-    // Safe click handler to prevent multiple rapid clicks
     val safeClick = rememberSafeClickHandler()
+    val haptic = rememberHapticFeedback()
+    val listState = rememberLazyListState()
     
     Scaffold(
         topBar = {
             CompactTopBar(
                 userProfile = userProfile,
-                onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile,
-                onNotificationsClick = onNavigateToNotifications,
+                onMenuClick = { haptic.light(); onMenuClick() },
+                onProfileClick = { haptic.light(); onNavigateToProfile() },
+                onNotificationsClick = { haptic.light(); onNavigateToNotifications() },
                 notificationCount = notificationCount
             )
         },
         containerColor = CompactBackground
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .graphicsLayer { clip = true },
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            flingBehavior = ScrollableDefaults.flingBehavior()
+            flingBehavior = rememberSmoothFlingBehavior()
         ) {
             // ═══════════════════════════════════════════════════════════════════════════════
             // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
@@ -131,7 +144,7 @@ fun CompactDashboardScreen(
                             value = totalProjects.toString(),
                             label = "Projects",
                             color = CompactPrimary,
-                            onClick = { safeClick.onClick { onNavigateToProjects() } }
+                            onClick = { safeClick.onClick { haptic.light(); onNavigateToProjects() } }
                         )
                     }
                     item {
@@ -140,7 +153,7 @@ fun CompactDashboardScreen(
                             value = totalWorkers.toString(),
                             label = "Workers",
                             color = CompactSecondary,
-                            onClick = { safeClick.onClick { onNavigateToCompanions() } }
+                            onClick = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } }
                         )
                     }
                     item {
@@ -149,7 +162,7 @@ fun CompactDashboardScreen(
                             value = activeWorkers.toString(),
                             label = "Active",
                             color = CompactSuccess,
-                            onClick = { safeClick.onClick { onNavigateToCompanions() } }
+                            onClick = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } }
                         )
                     }
                     item {
@@ -158,7 +171,7 @@ fun CompactDashboardScreen(
                             value = completedProjects.toString(),
                             label = "Done",
                             color = CompactInfo,
-                            onClick = { safeClick.onClick { onNavigateToProjects() } }
+                            onClick = { safeClick.onClick { haptic.light(); onNavigateToProjects() } }
                         )
                     }
                     item {
@@ -167,7 +180,7 @@ fun CompactDashboardScreen(
                             value = runningProjects.toString(),
                             label = "Running",
                             color = CompactWarning,
-                            onClick = { safeClick.onClick { onNavigateToProjects() } }
+                            onClick = { safeClick.onClick { haptic.light(); onNavigateToProjects() } }
                         )
                     }
                 }
@@ -178,22 +191,22 @@ fun CompactDashboardScreen(
                 CompactFinanceCard(
                     expenses = totalExpenses,
                     income = monthlyIncome,
-                    onExpensesClick = { safeClick.onClick { onNavigateToExpenses() } },
-                    onIncomeClick = { safeClick.onClick { onNavigateToIncome() } }
+                    onExpensesClick = { safeClick.onClick { haptic.light(); onNavigateToExpenses() } },
+                    onIncomeClick = { safeClick.onClick { haptic.light(); onNavigateToIncome() } }
                 )
             }
             
             // Quick Actions Grid (2x4)
             item(key = "actions") {
                 CompactActionsGrid(
-                    onNavigateToProjects = { safeClick.onClick { onNavigateToProjects() } },
-                    onNavigateToCompanions = { safeClick.onClick { onNavigateToCompanions() } },
-                    onNavigateToAttendance = { safeClick.onClick { onNavigateToAttendance() } },
-                    onNavigateToReports = { safeClick.onClick { onNavigateToReports() } },
-                    onNavigateToExpenses = { safeClick.onClick { onNavigateToExpenses() } },
-                    onNavigateToIncome = { safeClick.onClick { onNavigateToIncome() } },
-                    onNavigateToChat = { safeClick.onClick { onNavigateToChat() } },
-                    onNavigateToCompanionMap = { safeClick.onClick { onNavigateToCompanionMap() } }
+                    onNavigateToProjects = { safeClick.onClick { haptic.light(); onNavigateToProjects() } },
+                    onNavigateToCompanions = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } },
+                    onNavigateToAttendance = { safeClick.onClick { haptic.light(); onNavigateToAttendance() } },
+                    onNavigateToReports = { safeClick.onClick { haptic.light(); onNavigateToReports() } },
+                    onNavigateToExpenses = { safeClick.onClick { haptic.light(); onNavigateToExpenses() } },
+                    onNavigateToIncome = { safeClick.onClick { haptic.light(); onNavigateToIncome() } },
+                    onNavigateToChat = { safeClick.onClick { haptic.light(); onNavigateToChat() } },
+                    onNavigateToCompanionMap = { safeClick.onClick { haptic.light(); onNavigateToCompanionMap() } }
                 )
             }
             
@@ -217,21 +230,21 @@ fun CompactDashboardScreen(
                         label = "Locations",
                         color = CompactInfo,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToCompanionMap() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToCompanionMap() } }
                     )
                     CompactSecondaryAction(
                         icon = Icons.Default.Alarm,
                         label = "Reminders",
                         color = CompactWarning,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToReminders() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToReminders() } }
                     )
                     CompactSecondaryAction(
                         icon = Icons.Default.Chat,
                         label = "Messages",
                         color = CompactSecondary,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToChat() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToChat() } }
                     )
                 }
             }

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +58,8 @@ fun ChatThemeScreen(
     onNavigateBack: () -> Unit,
     viewModel: ChatThemeViewModel = hiltViewModel()
 ) {
-    val currentTheme by viewModel.currentTheme.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
+    val currentTheme by viewModel.currentTheme.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     
     // State for color picker dialogs
     var showSentColorPicker by remember { mutableStateOf(false) }
@@ -119,7 +120,10 @@ fun ChatThemeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(ChatThemes.ALL_THEMES) { theme ->
+                items(
+                    items = ChatThemes.ALL_THEMES,
+                    key = { it.id }
+                ) { theme ->
                     ThemePreviewCard(
                         theme = theme,
                         isSelected = currentTheme.id == theme.id,
@@ -237,19 +241,6 @@ private fun ThemePreviewCard(
     val secondaryColor = theme.wallpaper.getSecondaryColorValue()
     val sentBubbleColor = theme.colorScheme.getSentBubbleColorValue()
     val receivedBubbleColor = theme.colorScheme.getReceivedBubbleColorValue()
-    
-    // Animated border for selection
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) theme.colorScheme.getAccentColorValue() else Color.Transparent,
-        animationSpec = tween(300),
-        label = "border_color"
-    )
-    
-    val borderWidth by animateColorAsState(
-        targetValue = if (isSelected) Color.White else Color.Transparent,
-        animationSpec = tween(300),
-        label = "border_width"
-    )
     
     Column(
         horizontalAlignment = Alignment.CenterHorizontally

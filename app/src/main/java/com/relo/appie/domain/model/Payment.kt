@@ -1,5 +1,6 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -9,6 +10,7 @@ import com.google.firebase.firestore.ServerTimestamp
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
+@Immutable
 data class Payment(
     val paymentId: String = "",
     val workerId: String = "",

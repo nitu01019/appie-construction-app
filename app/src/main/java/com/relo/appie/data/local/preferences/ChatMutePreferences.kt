@@ -41,9 +41,6 @@ class ChatMutePreferences @Inject constructor(
     companion object {
         private val MUTED_CHATS_JSON = stringPreferencesKey("muted_chats_json")
         
-        // Special chat IDs
-        const val GLOBAL_CHAT_ID = "global_chat"
-        
         // Mute durations in milliseconds
         const val MUTE_8_HOURS = 8 * 60 * 60 * 1000L
         const val MUTE_1_WEEK = 7 * 24 * 60 * 60 * 1000L
@@ -103,11 +100,6 @@ class ChatMutePreferences @Inject constructor(
         }
     
     /**
-     * Check if global chat is muted
-     */
-    fun isGlobalChatMuted(): Flow<Boolean> = isChatMuted(GLOBAL_CHAT_ID)
-    
-    /**
      * Check if a project chat is muted
      */
     fun isProjectChatMuted(projectId: String): Flow<Boolean> = isChatMuted(projectId)
@@ -165,20 +157,6 @@ class ChatMutePreferences @Inject constructor(
             preferences[MUTED_CHATS_JSON] = gson.toJson(list)
             android.util.Log.d("ChatMutePrefs", "Unmuted chat: $chatName")
         }
-    }
-    
-    /**
-     * Mute global chat
-     */
-    suspend fun muteGlobalChat(duration: MuteDuration) {
-        muteChat(GLOBAL_CHAT_ID, "Global Chat", duration)
-    }
-    
-    /**
-     * Unmute global chat
-     */
-    suspend fun unmuteGlobalChat() {
-        unmuteChat(GLOBAL_CHAT_ID)
     }
     
     /**
@@ -256,5 +234,15 @@ class ChatMutePreferences @Inject constructor(
                 android.util.Log.d("ChatMutePrefs", "Cleaned up ${list.size - activeMutes.size} expired mutes")
             }
         }
+    }
+    
+    /**
+     * Clear ALL mute preferences (on logout)
+     */
+    suspend fun clearAll() {
+        context.chatMuteDataStore.edit { preferences ->
+            preferences.clear()
+        }
+        android.util.Log.d("ChatMutePrefs", "🧹 Cleared ALL chat mute preferences")
     }
 }

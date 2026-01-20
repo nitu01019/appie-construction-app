@@ -48,6 +48,7 @@ class ProjectChatViewModel @Inject constructor(
     private val messageDeletionService: MessageDeletionService,
     private val auth: com.google.firebase.auth.FirebaseAuth,
     private val companionSessionManager: CompanionSessionManager,
+    private val projectChatNotificationService: com.relo.appie.data.service.ProjectChatNotificationService,
     private val chatCacheManager: ChatCacheManager
 ) : ViewModel() {
 
@@ -99,6 +100,9 @@ class ProjectChatViewModel @Inject constructor(
         // 2. Then setup real-time listener
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
         
+        // Set this chat as ACTIVE (suppresses notifications for this chat)
+        projectChatNotificationService.setActiveChat(projectId)
+        
         // Load from cache FIRST for instant display
         loadFromCache(projectId)
         
@@ -116,7 +120,7 @@ class ProjectChatViewModel @Inject constructor(
         // Observe typing users
         observeTypingUsers(projectId)
         
-        // Mark as read
+        // Mark as read (changes to blue ticks)
         markAsRead(projectId)
     }
     
@@ -378,6 +382,8 @@ class ProjectChatViewModel @Inject constructor(
 
     /**
      * Send message to project chat
+     * 
+     * WHATSAPP-STYLE: Clears input INSTANTLY before sending for smooth UX
      */
     fun onSendProjectMessage() {
         val text = _inputText.value
@@ -394,11 +400,18 @@ class ProjectChatViewModel @Inject constructor(
             return
         }
 
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // WHATSAPP-STYLE INSTANT CLEAR: Clear input IMMEDIATELY for snappy UX
+        // Don't wait for network - user sees input clear instantly like WhatsApp
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        _inputText.value = "" // Clear input INSTANTLY before sending
+        android.util.Log.d("ProjectChatVM", "✅ Input cleared instantly (WhatsApp-style)")
+        
+        // Stop typing indicator immediately
+        presenceService.stopTyping()
+        typingJob?.cancel()
+
         viewModelScope.launch {
-            // Stop typing
-            presenceService.stopTyping()
-            typingJob?.cancel()
-            
             _sendMessageState.value = UiState.Loading
             android.util.Log.d("ProjectChatVM", "Calling chatRepository.sendProjectMessage...")
             
@@ -407,11 +420,12 @@ class ProjectChatViewModel @Inject constructor(
             android.util.Log.d("ProjectChatVM", "sendProjectMessage result: isSuccess=${result.isSuccess}, error=${result.exceptionOrNull()?.message}")
             
             _sendMessageState.value = if (result.isSuccess) {
-                _inputText.value = "" // Clear input
-                android.util.Log.d("ProjectChatVM", "Message sent successfully, input cleared")
+                android.util.Log.d("ProjectChatVM", "Message sent successfully")
                 UiState.Success(Unit)
             } else {
-                android.util.Log.e("ProjectChatVM", "Failed to send message: ${result.exceptionOrNull()?.message}")
+                // On failure, restore the text so user can retry
+                _inputText.value = text
+                android.util.Log.e("ProjectChatVM", "Failed to send message, restoring input: ${result.exceptionOrNull()?.message}")
                 UiState.Error(result.exceptionOrNull()?.message ?: "Failed to send message")
             }
         }
@@ -570,5 +584,8 @@ class ProjectChatViewModel @Inject constructor(
         typingObserverJob?.cancel()
         presenceService.stopTyping()
         presenceService.leaveChat()
+        
+        // Clear active chat (allow notifications again)
+        projectChatNotificationService.setActiveChat(null)
     }
 }

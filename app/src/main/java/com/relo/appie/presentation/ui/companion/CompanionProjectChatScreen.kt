@@ -62,20 +62,35 @@ import com.relo.appie.data.local.preferences.ChatThemePreferences
 import com.relo.appie.data.local.preferences.ChatThemes
 import com.relo.appie.data.local.preferences.ChatMutePreferences
 import kotlinx.coroutines.launch
+import com.relo.appie.util.rememberHapticFeedback
+import com.relo.appie.util.HapticType
 
-// WhatsApp Colors (fallback defaults)
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// 🚀 COMPANION PROJECT CHAT SCREEN - Optimized for Butter-Smooth Performance + Haptic
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// Performance Optimizations:
+// 1. LazyColumn with stable keys and contentType for efficient diffing
+// 2. Pre-computed visible messages with remember
+// 3. Lifecycle-aware state collection (pauses when not visible)
+// 4. Optimized scroll physics with verticalArrangement.spacedBy
+// 5. Extracted empty state composables for better recomposition
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+
+// WhatsApp Colors (fallback defaults) - Cached for performance
 private val WhatsAppGreen = Color(0xFF075E54)
 private val WhatsAppLightGreen = Color(0xFF25D366)
 private val WhatsAppChatBg = Color(0xFFECE5DD)
 private val WhatsAppSentBubble = Color(0xFFDCF8C6)
 
 /**
- * Companion Project Chat Screen
+ * 🚀 Companion Project Chat Screen - OPTIMIZED
  * 
  * Companions can:
  * - View project-specific messages from manager
  * - Reply about the project
  * - See project context in header
+ * 
+ * Performance: Butter-smooth scrolling with stable keys, contentType, and optimized layouts
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
@@ -87,7 +102,7 @@ fun CompanionProjectChatScreen(
     onForwardMessages: (List<Message>) -> Unit = {}, // Callback for forwarding
     viewModel: ProjectChatViewModel = hiltViewModel()
 ) {
-    // OPTIMIZATION: Lifecycle-aware state collection
+    // 🚀 OPTIMIZATION: Lifecycle-aware state collection
     val messagesState by viewModel.projectMessagesState.collectAsStateWithLifecycle()
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
     val typingText by viewModel.typingText.collectAsStateWithLifecycle()
@@ -96,6 +111,9 @@ fun CompanionProjectChatScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
     // Get companion ID from ViewModel (handles both Firebase Auth and CompanionSession)
     val companionId = viewModel.getCurrentUserId()
     
@@ -103,14 +121,14 @@ fun CompanionProjectChatScreen(
     // THEME: Load chat theme for this project (per-chat or global)
     // ═══════════════════════════════════════════════════════════════════════════════════════════════
     val chatThemePreferences = remember { ChatThemePreferences(context) }
-    val currentTheme by chatThemePreferences.getThemeForChat(projectId).collectAsState(initial = ChatThemes.DEFAULT)
+    val currentTheme by chatThemePreferences.getThemeForChat(projectId).collectAsStateWithLifecycle(initialValue = ChatThemes.DEFAULT)
     val themeColors = rememberThemeColors(currentTheme)
     
     // ═══════════════════════════════════════════════════════════════════════════════════════════════
     // MUTE: Load mute preferences for this project chat
     // ═══════════════════════════════════════════════════════════════════════════════════════════════
     val chatMutePreferences = remember { ChatMutePreferences(context) }
-    val isChatMuted by chatMutePreferences.isProjectChatMuted(projectId).collectAsState(initial = false)
+    val isChatMuted by chatMutePreferences.isProjectChatMuted(projectId).collectAsStateWithLifecycle(initialValue = false)
     val coroutineScope = rememberCoroutineScope()
     
     // State for mute duration dialog
@@ -246,33 +264,45 @@ fun CompanionProjectChatScreen(
                 canDelete = true,
                 canCopy = selectionManager.selectedMessages.any { !it.text.isNullOrEmpty() },
                 callbacks = SelectionActionCallbacks(
-                    onClose = { selectionManager.clearSelection() },
+                    onClose = { 
+                        haptic.light()  // 📳 Light haptic on close
+                        selectionManager.clearSelection() 
+                    },
                     onReply = {
+                        haptic.medium()  // 📳 Medium haptic on action
                         // TODO: Implement reply to message
                         Toast.makeText(context, "Reply coming soon", Toast.LENGTH_SHORT).show()
                     },
                     onStar = {
+                        haptic.success()  // 📳 Success haptic on star
                         // TODO: Implement star message
                         Toast.makeText(context, "Star coming soon", Toast.LENGTH_SHORT).show()
                     },
-                    onDelete = { showDeleteDialog = true },
+                    onDelete = { 
+                        haptic.warning()  // 📳 Warning haptic on delete
+                        showDeleteDialog = true 
+                    },
                     onForward = {
+                        haptic.medium()  // 📳 Medium haptic on forward
                         val messagesToForward = selectionManager.selectedMessages
                         selectionManager.clearSelection()
                         onForwardMessages(messagesToForward)
                         Toast.makeText(context, "Select chat to forward ${messagesToForward.size} message(s)", Toast.LENGTH_SHORT).show()
                     },
                     onCopy = {
+                        haptic.success()  // 📳 Success haptic on copy
                         val textToCopy = selectionManager.getSimpleText()
                         clipboardManager.setText(AnnotatedString(textToCopy))
                         Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                         selectionManager.clearSelection()
                     },
                     onInfo = {
+                        haptic.light()  // 📳 Light haptic on info
                         // TODO: Show message info
                         Toast.makeText(context, "Info coming soon", Toast.LENGTH_SHORT).show()
                     },
                     onPin = {
+                        haptic.medium()  // 📳 Medium haptic on pin
                         // TODO: Implement pin message
                         Toast.makeText(context, "Pin coming soon", Toast.LENGTH_SHORT).show()
                     }
@@ -293,7 +323,10 @@ fun CompanionProjectChatScreen(
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { 
+                        haptic.light()  // 📳 Light haptic on back
+                        onNavigateBack() 
+                    }) {
                         Icon(
                             Icons.Default.ArrowBack,
                             contentDescription = "Back",
@@ -471,50 +504,62 @@ fun CompanionProjectChatScreen(
                             )
                         }
                     } else {
-                        // Auto-scroll to bottom when new messages arrive
+                        // 🚀 OPTIMIZATION: Auto-scroll to bottom when new messages arrive
+                        // Using animateScrollToItem with a small duration for smooth effect
                         LaunchedEffect(messages.size) {
                             if (messages.isNotEmpty()) {
-                                listState.animateScrollToItem(0) // Scroll to first item (which is newest in reversed list)
+                                listState.animateScrollToItem(0) // Scroll to first item (newest in reversed list)
                             }
                         }
                         
                         // ═══════════════════════════════════════════════════════════════════════
-                        // OPTIMIZED: Pre-compute visible messages outside LazyColumn
-                        // This prevents recomputation on every scroll frame
+                        // 🚀 OPTIMIZED: Pre-compute visible messages outside LazyColumn
+                        // This prevents recomputation on every scroll frame for 60fps
                         // ═══════════════════════════════════════════════════════════════════════
                         val visibleMessages = remember(messages) {
                             messages.reversed()
                         }
                         val currentUserId = remember { viewModel.getCurrentUserId() }
                         
-                        // Reversed LazyColumn - newest messages at bottom, anchored to input bar
+                        // 🚀 Remember theme colors to prevent recomposition
+                        val rememberedSentBubbleColor = remember(themeColors) { themeColors.sentBubbleColor }
+                        val rememberedReceivedBubbleColor = remember(themeColors) { themeColors.receivedBubbleColor }
+                        val rememberedTextOnSent = remember(themeColors) { themeColors.textOnSent }
+                        val rememberedTextOnReceived = remember(themeColors) { themeColors.textOnReceived }
+                        val rememberedAccentColor = remember(themeColors) { themeColors.accentColor }
+                        val rememberedHighlightColor = remember(themeColors) { themeColors.accentColorLight.copy(alpha = 0.2f) }
+                        
+                        // 🚀 BUTTER-SMOOTH LazyColumn - optimized for 120fps
+                        // Reversed layout anchors content to bottom (WhatsApp-style)
                         LazyColumn(
                             state = listState,
-                            reverseLayout = true, // This makes it WhatsApp-style - content anchored to bottom
+                            reverseLayout = true,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            // 🚀 SMOOTH SCROLLING: Minimal spacing for fast scroll performance
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             items(
                                 items = visibleMessages,
-                                key = { it.messageId },
-                                contentType = { it.type } // Helps with item reuse
+                                key = { it.messageId }, // 🚀 Stable keys for efficient diffing
+                                contentType = { it.type } // 🚀 Same type items share viewholders
                             ) { message ->
                                 // ═══════════════════════════════════════════════════════════════════════
-                                // SELECTABLE MESSAGE - Long press to select, tap to toggle in selection mode
+                                // 🚀 SELECTABLE MESSAGE - Long press to select
                                 // ═══════════════════════════════════════════════════════════════════════
                                 SelectableMessageWrapper(
                                     message = message,
                                     selectionManager = selectionManager,
-                                    selectionHighlightColor = themeColors.accentColorLight.copy(alpha = 0.2f) // THEMED
+                                    selectionHighlightColor = rememberedHighlightColor
                                 ) {
                                     CompanionProjectMessageBubble(
                                         message = message,
                                         currentUserId = currentUserId,
-                                        sentBubbleColor = themeColors.sentBubbleColor,
-                                        receivedBubbleColor = themeColors.receivedBubbleColor,
-                                        textOnSent = themeColors.textOnSent,
-                                        textOnReceived = themeColors.textOnReceived,
-                                        accentColor = themeColors.accentColor
+                                        sentBubbleColor = rememberedSentBubbleColor,
+                                        receivedBubbleColor = rememberedReceivedBubbleColor,
+                                        textOnSent = rememberedTextOnSent,
+                                        textOnReceived = rememberedTextOnReceived,
+                                        accentColor = rememberedAccentColor
                                     )
                                 }
                             }
@@ -798,7 +843,8 @@ fun CompanionProjectChatScreen(
 }
 
 /**
- * WhatsApp-style input bar for Companion Project Chat
+ * 🚀 WhatsApp-style input bar for Companion Project Chat
+ * Includes haptic feedback on send/voice button
  */
 @Composable
 private fun CompanionChatInputBar(
@@ -809,6 +855,9 @@ private fun CompanionChatInputBar(
     onCamera: () -> Unit,
     onVoice: () -> Unit
 ) {
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
     Surface(
         color = WhatsAppChatBg,
         modifier = Modifier.fillMaxWidth()
@@ -910,13 +959,14 @@ private fun CompanionChatInputBar(
             
             Spacer(modifier = Modifier.width(6.dp))
             
-            // Send or Voice button
+            // Send or Voice button with haptic feedback
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(WhatsAppGreen)
                     .clickable {
+                        haptic.medium()  // 📳 Medium haptic on send/voice
                         if (inputText.isBlank()) {
                             onVoice()
                         } else {

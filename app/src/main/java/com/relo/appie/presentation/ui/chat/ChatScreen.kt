@@ -5,11 +5,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,12 +39,17 @@ import com.relo.appie.domain.model.Message
 import com.relo.appie.domain.model.MessageStatus
 import com.relo.appie.domain.model.MessageType
 import com.relo.appie.presentation.theme.DeepNavy
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
+import com.relo.appie.util.rememberHapticFeedback
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import com.relo.appie.presentation.components.MessageStatusIcon
+
+// 🚀 Premium easing for smooth message animations
+private val MessageEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 
 // WhatsApp Colors
 private val WhatsAppGreen = Color(0xFF075E54)
@@ -285,16 +294,21 @@ fun ChatScreen(
             }
         }
     ) { paddingValues ->
-        // Messages List
+        // 📳 Haptic feedback for interactions
+        val haptic = rememberHapticFeedback()
+        
+        // 🚀 Messages List with BUTTER-SMOOTH scrolling
         LazyColumn(
             state = listState,
             reverseLayout = true,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp)
+                .graphicsLayer { clip = true }, // 🚀 GPU acceleration
             contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
+            flingBehavior = rememberSmoothFlingBehavior() // 🚀 Premium smooth scrolling
         ) {
             // Filter: Hide messages deleted for current user (DELETE_FOR_ME)
             // Show messages deleted for everyone (with placeholder)
@@ -302,8 +316,31 @@ fun ChatScreen(
                 .filter { it.isVisibleTo(uiState.currentUserId) }
                 .reversed()
             
-            items(visibleMessages, key = { it.messageId }) { message ->
-                MessageBubble(message, uiState.currentUserId)
+            // 🚀 SMOOTH MESSAGE ANIMATIONS - Each message slides in
+            itemsIndexed(visibleMessages, key = { _, msg -> msg.messageId }) { index, message ->
+                // Staggered entry animation for new messages
+                var isVisible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(index.coerceAtMost(5) * 30L) // Max 5 items stagger
+                    isVisible = true
+                }
+                
+                val isMe = message.senderId == uiState.currentUserId
+                
+                AnimatedVisibility(
+                    visible = isVisible,
+                    enter = fadeIn(
+                        animationSpec = tween(250, easing = FastOutSlowInEasing)
+                    ) + slideInHorizontally(
+                        initialOffsetX = { if (isMe) 80 else -80 }, // Slide from sender's side
+                        animationSpec = tween(300, easing = MessageEasing)
+                    ) + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    )
+                ) {
+                    MessageBubble(message, uiState.currentUserId)
+                }
             }
         }
     }

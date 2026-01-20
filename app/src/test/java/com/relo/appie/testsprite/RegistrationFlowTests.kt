@@ -60,6 +60,9 @@ class RegistrationFlowTests {
     @Mock
     private lateinit var locationPersistenceService: com.relo.appie.features.contractor_location.LocationPersistenceService
 
+    @Mock
+    private lateinit var appSessionManager: com.relo.appie.data.session.AppSessionManager
+
     private lateinit var viewModel: AuthViewModel
 
     @Before
@@ -70,7 +73,14 @@ class RegistrationFlowTests {
         // Setup default mock behavior for isLoggedIn (called in init)
         `when`(authRepository.isLoggedIn()).thenReturn(false)
         
-        viewModel = AuthViewModel(authRepository, globalUserProfileStore, appPreloader, locationService, locationPersistenceService)
+        viewModel = AuthViewModel(
+            authRepository,
+            globalUserProfileStore,
+            appPreloader,
+            locationService,
+            locationPersistenceService,
+            appSessionManager
+        )
     }
     
     @After

@@ -104,5 +104,15 @@ class AttendancePreferences @Inject constructor(
         }
         android.util.Log.d("AttendancePrefs", "🧹 Cleared state for worker=$workerId")
     }
+    
+    /**
+     * Clear ALL attendance preferences (on logout)
+     */
+    suspend fun clearAll() {
+        context.attendanceDataStore.edit { prefs ->
+            prefs.clear()
+        }
+        android.util.Log.d("AttendancePrefs", "🧹 Cleared ALL attendance preferences")
+    }
 }
 

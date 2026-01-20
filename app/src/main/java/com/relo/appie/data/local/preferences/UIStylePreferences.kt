@@ -63,4 +63,13 @@ class UIStylePreferences @Inject constructor(
             preferences[UI_STYLE_KEY] = style.name
         }
     }
+    
+    /**
+     * Clear all UI style preferences (for logout)
+     */
+    suspend fun clearAll() {
+        context.uiStyleDataStore.edit { preferences ->
+            preferences.clear()
+        }
+    }
 }

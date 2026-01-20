@@ -1,9 +1,13 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Companion - Worker-level entity linked to a contractor
  * Companions log in independently and auto-appear in contractor's worker list
+ * @Immutable - Compose stability optimization for companion lists
  */
+@Immutable
 data class Companion(
     val companionId: String = "",
     val contractorId: String = "",      // Linked contractor's userId

@@ -1,5 +1,11 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
+
+/**
+ * @Immutable - Compose stability optimization for notification lists
+ */
+@Immutable
 data class Notification(
     val notificationId: String = "",
     val contractorId: String = "",

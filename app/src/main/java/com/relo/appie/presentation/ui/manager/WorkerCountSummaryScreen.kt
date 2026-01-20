@@ -91,18 +91,8 @@ fun WorkerCountSummaryScreen(
     val selectedDateRange by viewModel.selectedDateRange.collectAsStateWithLifecycle()
     val categoryTotals by viewModel.categoryTotals.collectAsStateWithLifecycle()
     
-    // OPTIMIZATION: Remember lazy list state for scroll position preservation
-    val lazyListState = rememberLazyListState()
-    
     // Date picker state
     var showDatePicker by remember { mutableStateOf(false) }
-    
-    // OPTIMIZATION: Animate content alpha for smooth transitions
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (isLoading && dailyCounts.isEmpty()) 0f else 1f,
-        animationSpec = tween(300),
-        label = "content_alpha"
-    )
     
     // Load data on launch
     LaunchedEffect(projectId) {
@@ -614,7 +604,7 @@ private fun WorkerStatColumn(
     label: String,
     count: Int,
     wage: Double,
-    color: Color
+    @Suppress("UNUSED_PARAMETER") color: Color // Reserved for colored indicator
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally

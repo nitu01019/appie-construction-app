@@ -53,6 +53,9 @@ class ChatListViewModel @Inject constructor(
 
     /**
      * Load chat folders (Global + Project chats) with real-time updates
+     * 
+     * CRITICAL: Also fetches companion count to determine if Global Chat should be shown
+     * Global chat is ONLY visible when companionCount >= 1
      */
     private fun loadChatFolders() {
         val currentUserId = auth.currentUser?.uid
@@ -62,17 +65,27 @@ class ChatListViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            // Fetch companion count first - this determines if Global Chat is visible
+            var companionCount = 0
+            try {
+                workerRepository.getAllWorkers(currentUserId).collect { result ->
+                    if (result is Resource.Success) {
+                        companionCount = result.data?.size ?: 0
+                        android.util.Log.d("ChatListVM", "📊 Companion count: $companionCount")
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("ChatListVM", "Failed to get companion count: ${e.message}")
+            }
+            
             // Load from cache first for instant display
             val cachedFolders = cacheManager.get<List<ChatFolder>>(CACHE_KEY_CHAT_FOLDERS)
             if (cachedFolders != null && cachedFolders.isNotEmpty()) {
-                val globalFolder = cachedFolders.firstOrNull { it.type == ChatFolderType.GLOBAL }
+                // Global chat removed - only project chats
                 val projectFolders = cachedFolders.filter { it.type == ChatFolderType.PROJECT }
                 
                 _uiState.value = ChatListUiState.Success(
                     workers = emptyList(),
-                    globalChatUnreadCount = globalFolder?.unreadCount ?: 0,
-                    globalChatLastMessage = globalFolder?.lastMessage,
-                    globalChatLastMessageTime = globalFolder?.lastMessageTime?.takeIf { it > 0 },
                     projectChats = projectFolders.map { folder ->
                         ManagerProjectChatItem(
                             projectId = folder.projectId ?: folder.id,
@@ -81,7 +94,8 @@ class ChatListViewModel @Inject constructor(
                             lastMessageTime = folder.lastMessageTime.takeIf { it > 0 },
                             unreadCount = folder.unreadCount
                         )
-                    }
+                    },
+                    companionCount = companionCount
                 )
                 android.util.Log.d("ChatListVM", "✅ Loaded ${cachedFolders.size} chat folders from cache")
             }
@@ -95,8 +109,7 @@ class ChatListViewModel @Inject constructor(
                     }
                 }
                 .collect { folders ->
-                    // Separate global chat from project chats
-                    val globalFolder = folders.firstOrNull { it.type == ChatFolderType.GLOBAL }
+                    // Global chat removed - only project chats
                     val projectFolders = folders.filter { it.type == ChatFolderType.PROJECT }
                     
                     // Update cache
@@ -106,9 +119,6 @@ class ChatListViewModel @Inject constructor(
                     
                     _uiState.value = ChatListUiState.Success(
                         workers = emptyList(),
-                        globalChatUnreadCount = globalFolder?.unreadCount ?: 0,
-                        globalChatLastMessage = globalFolder?.lastMessage,
-                        globalChatLastMessageTime = globalFolder?.lastMessageTime?.takeIf { it > 0 },
                         projectChats = projectFolders.map { folder ->
                             ManagerProjectChatItem(
                                 projectId = folder.projectId ?: folder.id,
@@ -117,10 +127,11 @@ class ChatListViewModel @Inject constructor(
                                 lastMessageTime = folder.lastMessageTime.takeIf { it > 0 },
                                 unreadCount = folder.unreadCount
                             )
-                        }
+                        },
+                        companionCount = companionCount
                     )
                     
-                    android.util.Log.d("ChatListVM", "✅ Real-time update: ${folders.size} chat folders")
+                    android.util.Log.d("ChatListVM", "✅ Real-time update: ${folders.size} chat folders, companions: $companionCount")
                 }
         }
     }
@@ -203,10 +214,9 @@ sealed class ChatListUiState {
     object Empty : ChatListUiState()
     data class Success(
         val workers: List<Worker> = emptyList(),
-        val globalChatUnreadCount: Int = 0,
-        val globalChatLastMessage: String? = null,
-        val globalChatLastMessageTime: Long? = null,
-        val projectChats: List<ManagerProjectChatItem> = emptyList()
+        // Global chat removed - only project chats
+        val projectChats: List<ManagerProjectChatItem> = emptyList(),
+        val companionCount: Int = 0
     ) : ChatListUiState()
     data class Error(val message: String) : ChatListUiState()
 }

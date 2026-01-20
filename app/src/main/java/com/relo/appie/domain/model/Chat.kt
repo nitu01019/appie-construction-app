@@ -1,5 +1,7 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
+
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * CHAT SYSTEM DATA MODELS
@@ -25,7 +27,9 @@ package com.relo.appie.domain.model
 
 /**
  * Represents a chat folder in the chat list
+ * @Immutable - Compose stability optimization
  */
+@Immutable
 data class ChatFolder(
     val id: String = "",                    // "global" or projectId
     val type: ChatFolderType = ChatFolderType.GLOBAL,
@@ -51,6 +55,7 @@ enum class ChatFolderType {
 
 /**
  * Chat message - used in both Global and Project chats
+ * @Immutable - Compose stability optimization (reduces recompositions in chat lists)
  * 
  * Supports all WhatsApp-style features:
  * - Text, Images, Videos, Voice Notes, Documents
@@ -59,6 +64,7 @@ enum class ChatFolderType {
  * - Disappearing messages
  * - View once media
  */
+@Immutable
 data class Message(
     val messageId: String = "",
     val senderId: String = "",
@@ -199,6 +205,23 @@ data class Message(
             MessageType.DOCUMENT -> "📄 ${fileName ?: "Document"}"
         }
     }
+    
+    /**
+     * Get waveform data for voice messages
+     * Returns default waveform if not available
+     */
+    fun getWaveformData(): List<Int> {
+        return waveform ?: generateDefaultWaveform()
+    }
+    
+    private fun generateDefaultWaveform(): List<Int> {
+        // Generate a default waveform pattern if none exists
+        return List(30) { index ->
+            val normalized = index.toFloat() / 30
+            val wave = kotlin.math.sin(normalized * kotlin.math.PI * 4).toFloat()
+            ((wave + 1) * 50).toInt().coerceIn(10, 100)
+        }
+    }
 }
 
 /**
@@ -279,3 +302,60 @@ data class Chat(
     val projectId: String? = null,
     val isProjectActive: Boolean = true
 )
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * REACTION MODELS - WhatsApp-style emoji reactions
+ * ═══════════════════════════════════════════════════════════════════════════════
+ */
+
+/**
+ * Represents a single reaction on a message
+ * @Immutable - Compose stability optimization
+ */
+@Immutable
+data class Reaction(
+    val reactionId: String = "",
+    val messageId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userPhoto: String? = null,
+    val emoji: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+/**
+ * Quick reactions - default emoji set for fast reactions
+ */
+object QuickReactions {
+    // Named constants for common reactions
+    const val THUMBS_UP = "👍"
+    const val THUMBS_DOWN = "👎"
+    const val HEART = "❤️"
+    const val FIRE = "🔥"
+    const val CLAP = "👏"
+    const val LAUGH = "😂"
+    const val SURPRISED = "😮"
+    const val SAD = "😢"
+    const val ANGRY = "😡"
+    const val PRAY = "🙏"
+    const val PARTY = "🎉"
+    const val HUNDRED = "💯"
+    const val CHECK = "✅"
+    const val CROSS = "❌"
+    const val EYES = "👀"
+    const val MUSCLE = "💪"
+    const val HANDSHAKE = "🤝"
+    const val WAVE = "👋"
+    const val RAISED_HANDS = "🙌"
+    const val HEARTS = "💕"
+    
+    val DEFAULT_REACTIONS = listOf(THUMBS_UP, HEART, LAUGH, SURPRISED, SAD, PRAY)
+    
+    val EXTENDED_REACTIONS = listOf(
+        THUMBS_UP, THUMBS_DOWN, HEART, FIRE, CLAP, LAUGH, SURPRISED, SAD, ANGRY, PRAY,
+        PARTY, HUNDRED, CHECK, CROSS, EYES, MUSCLE, HANDSHAKE, WAVE, RAISED_HANDS, HEARTS
+    )
+    
+    val ALL_REACTIONS = EXTENDED_REACTIONS
+}

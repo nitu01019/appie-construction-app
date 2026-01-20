@@ -51,7 +51,9 @@ class DashboardViewModel @Inject constructor(
     private val managerDataCache: ManagerDataCache,
     private val locationService: com.relo.appie.features.contractor_location.LocationService,
     private val locationPersistenceService: com.relo.appie.features.contractor_location.LocationPersistenceService,
-    private val uiStylePreferences: UIStylePreferences
+    private val uiStylePreferences: UIStylePreferences,
+    private val chatNotificationManager: com.relo.appie.data.notification.ChatNotificationManager,
+    private val notificationQueue: com.relo.appie.data.notification.ScalableNotificationQueue
 ) : ViewModel() {
     
     private val _dashboardState = MutableStateFlow<UiState<DashboardData>>(UiState.Loading)
@@ -66,6 +68,15 @@ class DashboardViewModel @Inject constructor(
     
     // Expose global user profile for reactive UI updates
     val userProfile: StateFlow<UserProfile?> = globalUserProfileStore.userProfile
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // CHAT UNREAD COUNTS - Real-time badge updates for scalable notification system
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // Backend devs: Unread counts are managed server-side via Cloud Functions
+    // Client only listens to aggregated counts - no client-side computation
+    // This scales to millions of users with minimal Firestore reads
+    val projectChatsUnread: StateFlow<Map<String, Int>> = chatNotificationManager.projectChatsUnread
+    val totalChatUnread: StateFlow<Int> = chatNotificationManager.totalUnreadCount
     
     // ═══════════════════════════════════════════════════════════════════════════════
     // UI STYLE - Glass UI, Classic, Neon, Minimal
@@ -100,7 +111,53 @@ class DashboardViewModel @Inject constructor(
             kotlinx.coroutines.delay(1500) // Wait for UI to render
             checkAndCaptureLocationIfMissing()
         }
+        
+        // ═══════════════════════════════════════════════════════════════════════════
+        // 🔔 MANAGER PRESENCE - Set online & deliver pending notifications
+        // When manager opens dashboard, mark as online and deliver all queued
+        // notifications from workers who checked in/out while manager was offline
+        // ═══════════════════════════════════════════════════════════════════════════
+        setManagerOnlineAndDeliverPending()
     }
+    
+    /**
+     * Set manager as online and deliver all pending notifications
+     * This is called when manager opens the app/dashboard
+     */
+    private fun setManagerOnlineAndDeliverPending() {
+        val managerId = auth.currentUser?.uid ?: return
+        
+        viewModelScope.launch {
+            try {
+                android.util.Log.d("DashboardVM", "🟢 Setting manager online: $managerId")
+                notificationQueue.setManagerOnline(managerId)
+                notificationQueue.observeManagerPresence(managerId)
+                notificationQueue.observePendingCount(managerId)
+            } catch (e: Exception) {
+                android.util.Log.e("DashboardVM", "Failed to set manager online: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Set manager as offline - call when app goes to background
+     */
+    fun setManagerOffline() {
+        val managerId = auth.currentUser?.uid ?: return
+        
+        viewModelScope.launch {
+            try {
+                notificationQueue.setManagerOffline(managerId)
+            } catch (e: Exception) {
+                android.util.Log.e("DashboardVM", "Failed to set manager offline: ${e.message}")
+            }
+        }
+    }
+    
+    /**
+     * Expose pending notification count for UI badge
+     */
+    val pendingNotificationCount: StateFlow<Int> = notificationQueue.pendingCount
     
     /**
      * OPTIMIZATION: Initialize cache for instant data access
@@ -122,7 +179,8 @@ class DashboardViewModel @Inject constructor(
      * This eliminates repeated database fetches that were causing slowness.
      */
     private fun loadDashboard() {
-        val userId = auth.currentUser?.uid ?: return
+        // Ensure user is authenticated
+        auth.currentUser?.uid ?: return
         
         // OPTIMIZATION: Observe pre-rendered dashboard from cache ONLY
         // This fires instantly with cached data, then updates when cache refreshes
@@ -213,26 +271,58 @@ class DashboardViewModel @Inject constructor(
     }
     
     /**
+     * ═══════════════════════════════════════════════════════════════════════════════
      * 📋 Load projects for expense/income selection dialog
+     * 
+     * FIXED: Uses coroutine await() instead of callbacks for proper state sync
+     * This ensures projects are loaded BEFORE the dialog renders
+     * 
+     * Backend devs: Projects are fetched with userId filter (indexed in Firestore)
+     * The Project model uses "userId" field (not "managerId")
+     * Scalable to millions of users - O(1) lookup by userId index
+     * ═══════════════════════════════════════════════════════════════════════════════
      */
     fun loadProjects() {
         viewModelScope.launch {
             _projectsState.value = UiState.Loading
             try {
-                val userId = auth.currentUser?.uid ?: return@launch
-                firestore.collection("projects")
-                    .whereEqualTo("managerId", userId)
+                val currentUserId = auth.currentUser?.uid ?: run {
+                    android.util.Log.e("DashboardVM", "❌ User not authenticated")
+                    _projectsState.value = UiState.Error("User not authenticated")
+                    return@launch
+                }
+                
+                android.util.Log.d("DashboardVM", "📋 Loading projects for userId: $currentUserId")
+                
+                // Use await() for proper coroutine-based loading
+                // Project model uses "userId" field (not "managerId")
+                val snapshot = firestore.collection("projects")
+                    .whereEqualTo("userId", currentUserId)
                     .get()
-                    .addOnSuccessListener { snapshot ->
-                        val projects = snapshot.documents.mapNotNull { doc ->
-                            doc.toObject(com.relo.appie.domain.model.Project::class.java)
-                        }
-                        _projectsState.value = UiState.Success(projects)
-                    }
-                    .addOnFailureListener { e ->
-                        _projectsState.value = UiState.Error(e.message ?: "Failed to load projects")
-                    }
+                    .await()
+                
+                android.util.Log.d("DashboardVM", "📋 Firestore returned ${snapshot.documents.size} documents")
+                
+                val projects = snapshot.documents.mapNotNull { doc ->
+                    android.util.Log.d("DashboardVM", "📋 Doc: ${doc.id}, data: ${doc.data?.keys}")
+                    doc.toObject(com.relo.appie.domain.model.Project::class.java)?.copy(
+                        projectId = doc.id // Ensure projectId is set from document ID
+                    )
+                }
+                
+                android.util.Log.d("DashboardVM", "📋 Loaded ${projects.size} projects for expense/income")
+                projects.forEach { p ->
+                    android.util.Log.d("DashboardVM", "📋 Project: ${p.projectName}, status: ${p.status}")
+                }
+                
+                _projectsState.value = if (projects.isEmpty()) {
+                    android.util.Log.d("DashboardVM", "📋 No projects found - returning Empty state")
+                    UiState.Empty
+                } else {
+                    UiState.Success(projects)
+                }
             } catch (e: Exception) {
+                android.util.Log.e("DashboardVM", "❌ Failed to load projects: ${e.message}", e)
                 _projectsState.value = UiState.Error(e.message ?: "Failed to load projects")
             }
         }

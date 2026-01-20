@@ -2,6 +2,7 @@ package com.relo.appie.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import com.relo.appie.data.attendance.AttendanceHelper
 import com.relo.appie.domain.model.Companion
 import com.relo.appie.domain.repository.CompanionRepository
 import com.relo.appie.util.Resource
@@ -17,10 +18,34 @@ import kotlinx.coroutines.tasks.await
 import java.util.Locale
 import javax.inject.Inject
 
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * COMPANION REPOSITORY IMPLEMENTATION
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 
+ * Handles all companion/worker operations including:
+ * - CRUD operations for companions
+ * - Check-in/Check-out with QUEUE-BASED processing (scalable)
+ * - Photo uploads
+ * - Location tracking
+ * 
+ * SCALABILITY NOTE:
+ * Check-in/Check-out operations now use AttendanceHelper which provides:
+ * - Offline-first storage (Room DB)
+ * - Batch Firestore writes (attendance + notification in one transaction)
+ * - Queue-based processing with retry
+ * - Idempotency (one check-in/check-out per day per worker)
+ * 
+ * Backend devs: The queue system handles concurrent check-ins from millions
+ * of users efficiently. Worker count bottom sheet reads from 'attendance'
+ * collection which is updated by the queue processor.
+ * ═══════════════════════════════════════════════════════════════════════════════
+ */
 class CompanionRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val storage: FirebaseStorage,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val attendanceHelper: AttendanceHelper
 ) : CompanionRepository {
 
     private val collection = "companions"
@@ -260,6 +285,29 @@ class CompanionRepositoryImpl @Inject constructor(
         }
     }
     
+    /**
+     * ═══════════════════════════════════════════════════════════════════════════
+     * CHECK-IN - Queue-Based Implementation for Scalability
+     * ═══════════════════════════════════════════════════════════════════════════
+     * 
+     * FLOW:
+     * 1. User clicks check-in → AttendanceHelper queues the request
+     * 2. Returns immediately with optimistic success (offline-first)
+     * 3. Queue processor handles:
+     *    - Photo upload to Firebase Storage
+     *    - Batch write: attendance + notification + worker update
+     *    - Retry with exponential backoff if fails
+     * 
+     * BENEFITS:
+     * - Works offline (stores in Room DB first)
+     * - Handles concurrent check-ins from millions of users
+     * - Batch writes reduce Firestore costs
+     * - Idempotent (one check-in per worker per day)
+     * 
+     * Backend devs: The 'attendance' collection is updated by the queue processor.
+     * Worker count bottom sheet queries this collection - no changes needed there.
+     * ═══════════════════════════════════════════════════════════════════════════
+     */
     override suspend fun checkIn(
         companionId: String,
         photoUri: String,
@@ -269,215 +317,58 @@ class CompanionRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
-            val timestamp = System.currentTimeMillis()
-            val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date())
-            val formattedTime = java.text.SimpleDateFormat("hh:mm a", Locale.getDefault()).format(java.util.Date())
+            android.util.Log.d("CompanionRepo", "═══════════════════════════════════════")
+            android.util.Log.d("CompanionRepo", "📥 CHECK-IN via Queue System")
+            android.util.Log.d("CompanionRepo", "═══════════════════════════════════════")
+            android.util.Log.d("CompanionRepo", "CompanionId: $companionId")
+            android.util.Log.d("CompanionRepo", "Location: ($latitude, $longitude)")
             
-            android.util.Log.d("CompanionRepo", "🔍 checkIn called with companionId: $companionId")
-            android.util.Log.d("CompanionRepo", "📷 Received photoUri: ${photoUri.take(100)}")
-            android.util.Log.d("CompanionRepo", "📍 Received location: ($latitude, $longitude)")
-            
-            // CRITICAL FIX: Workers logged in via OTP are in 'workers' collection, not 'companions'
-            // Try workers collection first (OTP login flow), then fallback to companions
-            var contractorId = ""
-            var companionName = "Companion"
-            var dailyWage = 500.0
-            var phone = ""
-            var storedLat = 0.0
-            var storedLon = 0.0
-            
-            // First try: workers collection (OTP login stores workerId here)
-            val workerDoc = firestore.collection("workers")
-                .document(companionId)
-                .get()
-                .await()
-            
-            if (workerDoc.exists()) {
-                android.util.Log.d("CompanionRepo", "✅ Found worker in 'workers' collection")
-                contractorId = workerDoc.getString("contractorId") ?: workerDoc.getString("userId") ?: ""
-                companionName = workerDoc.getString("name") ?: "Companion"
-                dailyWage = workerDoc.getDouble("dailyWage") ?: 500.0
-                phone = workerDoc.getString("phone") ?: ""
-                storedLat = workerDoc.getDouble("latitude") ?: 0.0
-                storedLon = workerDoc.getDouble("longitude") ?: 0.0
-            } else {
-                // Fallback: companions collection (legacy or contractor-created companions)
-                android.util.Log.d("CompanionRepo", "⚠️ Not found in 'workers', trying 'companions' collection")
-                val companionDoc = firestore.collection(collection)
-                    .document(companionId)
-                    .get()
-                    .await()
-                
-                if (companionDoc.exists()) {
-                    android.util.Log.d("CompanionRepo", "✅ Found in 'companions' collection")
-                    contractorId = companionDoc.getString("contractorId") ?: ""
-                    companionName = companionDoc.getString("name") ?: "Companion"
-                    dailyWage = companionDoc.getDouble("dailyWage") ?: 500.0
-                    phone = companionDoc.getString("phone") ?: ""
-                    storedLat = companionDoc.getDouble("latitude") ?: 0.0
-                    storedLon = companionDoc.getDouble("longitude") ?: 0.0
-                } else {
-                    android.util.Log.e("CompanionRepo", "❌ Worker not found in either 'workers' or 'companions' collection!")
-                }
-            }
-            
-            android.util.Log.d("CompanionRepo", "📋 Worker details: name=$companionName, contractorId=$contractorId, wage=$dailyWage")
-            
-            // Use passed location, or fall back to saved location
-            val lat = if (latitude != 0.0) latitude else storedLat
-            val lon = if (longitude != 0.0) longitude else storedLon
-            
-            // Upload photo and get URL
-            val checkInPhotoUrl = uploadPhoto(photoUri)
-            val checkInAddress = getAddress(lat, lon)
-            
-            // Check if already checked in today (idempotent - one per day)
-            val existingAttendance = firestore.collection("attendance")
-                .whereEqualTo("workerId", companionId)
-                .whereEqualTo("dateString", today)
-                .get()
-                .await()
-            
-            var attendanceId: String
-            
-            if (existingAttendance.isEmpty) {
-                // Create attendance record
-                val serverTimestamp = com.google.firebase.Timestamp.now()
-                val attendanceDoc = hashMapOf(
-                    "workerId" to companionId,
-                    "companionId" to companionId,  // FCM Cloud Function expects this
-                    "userId" to contractorId,
-                    "contractorId" to contractorId,
-                    "companionName" to companionName,
-                    "projectId" to "",
-                    "date" to serverTimestamp,
-                    "dateString" to today,
-                    "type" to "CHECKIN",  // FCM Cloud Function expects this for notifications
-                    "status" to "CHECKED_IN",
-                    "checkInTime" to serverTimestamp,
-                    "checkOutTime" to null,
-                    "dailyWage" to dailyWage,
-                    "wageForDay" to 0.0,
-                    "hoursWorked" to 0.0,
-                    "attendanceType" to "",
-                    "regularHours" to 0.0,
-                    "overtimeHours" to 0.0,
-                    // Location fields - IMPORTANT: Store with proper field names for model mapping
-                    "latitude" to lat,
-                    "longitude" to lon,
-                    "checkInLatitude" to lat,
-                    "checkInLongitude" to lon,
-                    "checkInLocation" to hashMapOf("lat" to lat, "lon" to lon),
-                    "checkInAddress" to checkInAddress,
-                    // Initialize checkout location fields
-                    "checkOutLatitude" to 0.0,
-                    "checkOutLongitude" to 0.0,
-                    "checkOutAddress" to "",
-                    // Photo fields
-                    "photoUrl" to checkInPhotoUrl,
-                    "checkInPhotoUrl" to checkInPhotoUrl,
-                    "checkOutPhotoUrl" to ""
-                )
-                val docRef = firestore.collection("attendance").add(attendanceDoc).await()
-                attendanceId = docRef.id
-                
-                android.util.Log.d("CompanionRepo", "✅ Attendance CHECKED_IN for $companionName at $checkInAddress (${lat}, ${lon})")
-            } else {
-                attendanceId = existingAttendance.documents[0].id
-                android.util.Log.d("CompanionRepo", "Attendance already exists for today, skipping")
-            }
-            
-            // CRITICAL FIX: Update workers collection directly (where OTP workers are stored)
-            // Also save location data for real-time map tracking
-            val locationData = mapOf(
-                "latitude" to lat,
-                "longitude" to lon,
-                "city" to checkInAddress.substringAfterLast(",").trim(),
-                "area" to checkInAddress.substringBeforeLast(",").trim(),
-                "updatedAt" to timestamp
+            // Use AttendanceHelper for queue-based processing
+            val result = attendanceHelper.queueCheckIn(
+                companionId = companionId,
+                photoUri = photoUri,
+                latitude = latitude,
+                longitude = longitude
             )
             
-            try {
-                firestore.collection("workers")
-                    .document(companionId)
-                    .update(mapOf(
-                        "lastCheckIn" to timestamp,
-                        "isCheckedIn" to true,
-                        "location" to locationData
-                    )).await()
-                android.util.Log.d("CompanionRepo", "✅ Updated workers collection for check-in with location")
-            } catch (e: Exception) {
-                android.util.Log.w("CompanionRepo", "⚠️ Could not update workers doc: ${e.message}, trying companions")
-                // Fallback: Update companions collection
-                try {
-                    firestore.collection(collection)
-                        .document(companionId)
-                        .update(mapOf(
-                            "lastCheckIn" to timestamp,
-                            "isCheckedIn" to true,
-                            "location" to locationData
-                        )).await()
-                    android.util.Log.d("CompanionRepo", "✅ Updated companions collection for check-in with location")
-                } catch (e2: Exception) {
-                    android.util.Log.e("CompanionRepo", "❌ Could not update either collection for check-in: ${e2.message}")
-                }
-            }
-            
-            // Send notification ONLY if we created a NEW attendance record (not if it already existed)
-            // IDEMPOTENCY: Use date-based notification ID - only one check-in notification per day per companion
-            val notificationId = "checkin_${companionId}_${today}"
-            
-            if (contractorId.isNotEmpty() && existingAttendance.isEmpty) {
-                // Only send notification if this is a NEW check-in (attendance didn't exist before)
-                android.util.Log.d("CompanionRepo", "📤 Sending check-in notification to contractor: $contractorId")
-                val notification = hashMapOf(
-                    "type" to "CHECKIN",
-                    "priority" to "high",
-                    "title" to "✅ Check-In: $companionName",
-                    "message" to "$companionName checked in at $formattedTime • $checkInAddress",
-                    "read" to false,
-                    "timestamp" to com.google.firebase.Timestamp.now(),
-                    "attendanceId" to attendanceId,
-                    "actionPayload" to hashMapOf(
-                        "companionId" to companionId,
-                        "companionName" to companionName,
-                        "phone" to phone,
-                        "attendanceId" to attendanceId,
-                        "checkInTime" to timestamp.toString(),
-                        "checkInTimeFormatted" to formattedTime,
-                        "latitude" to lat.toString(),
-                        "longitude" to lon.toString(),
-                        "address" to checkInAddress,
-                        "dailyWage" to dailyWage.toString(),
-                        "photoUrl" to checkInPhotoUrl
-                    )
-                )
-                try {
-                    // Use document ID for idempotency - same ID = same notification (one per day)
-                    firestore.collection("users")
-                        .document(contractorId)
-                        .collection("notifications")
-                        .document(notificationId)
-                        .set(notification)
-                        .await()
-                    android.util.Log.d("CompanionRepo", "✅ Check-in notification sent successfully!")
-                } catch (e: Exception) {
-                    android.util.Log.e("CompanionRepo", "⚠️ Failed to send notification: ${e.message}")
-                }
-            } else if (contractorId.isEmpty()) {
-                android.util.Log.w("CompanionRepo", "⚠️ No contractorId - skipping notification")
+            if (result.success) {
+                android.util.Log.d("CompanionRepo", "✅ Check-in queued successfully: ${result.queueId}")
+                android.util.Log.d("CompanionRepo", "📝 Message: ${result.message}")
+                emit(Resource.Success(result.timestamp))
             } else {
-                android.util.Log.d("CompanionRepo", "⚠️ Attendance already existed - skipping duplicate notification")
+                android.util.Log.e("CompanionRepo", "❌ Check-in queue failed: ${result.message}")
+                emit(Resource.Error(result.message))
             }
-            
-            android.util.Log.d("CompanionRepo", "🎉 CHECK-IN COMPLETE - returning success")
-            emit(Resource.Success(timestamp))
         } catch (e: Exception) {
-            android.util.Log.e("CompanionRepo", "Check-in failed: ${e.message}")
+            android.util.Log.e("CompanionRepo", "❌ Check-in exception: ${e.message}")
             emit(Resource.Error(e.message ?: "Failed to check in"))
         }
     }
     
+    /**
+     * ═══════════════════════════════════════════════════════════════════════════
+     * CHECK-OUT - Queue-Based Implementation for Scalability
+     * ═══════════════════════════════════════════════════════════════════════════
+     * 
+     * FLOW:
+     * 1. User clicks check-out → AttendanceHelper queues the request
+     * 2. Returns immediately with optimistic success (offline-first)
+     * 3. Queue processor handles:
+     *    - Photo upload to Firebase Storage
+     *    - Hours calculation and classification (FULL_DAY/HALF_DAY)
+     *    - Batch write: attendance update + notification + worker update
+     *    - Retry with exponential backoff if fails
+     * 
+     * BENEFITS:
+     * - Works offline (stores in Room DB first)
+     * - Handles concurrent check-outs from millions of users
+     * - Batch writes reduce Firestore costs
+     * - Idempotent (one check-out per worker per day)
+     * 
+     * Backend devs: The 'attendance' collection is updated by the queue processor.
+     * Worker count bottom sheet queries this collection - no changes needed there.
+     * ═══════════════════════════════════════════════════════════════════════════
+     */
     override suspend fun checkOut(
         companionId: String,
         photoUri: String,
@@ -487,195 +378,30 @@ class CompanionRepositoryImpl @Inject constructor(
         emit(Resource.Loading())
         
         try {
-            val timestamp = System.currentTimeMillis()
-            val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date())
+            android.util.Log.d("CompanionRepo", "═══════════════════════════════════════")
+            android.util.Log.d("CompanionRepo", "📤 CHECK-OUT via Queue System")
+            android.util.Log.d("CompanionRepo", "═══════════════════════════════════════")
+            android.util.Log.d("CompanionRepo", "CompanionId: $companionId")
+            android.util.Log.d("CompanionRepo", "Location: ($latitude, $longitude)")
             
-            android.util.Log.d("CompanionRepo", "🔴 checkOut called with companionId: $companionId")
+            // Use AttendanceHelper for queue-based processing
+            val result = attendanceHelper.queueCheckOut(
+                companionId = companionId,
+                photoUri = photoUri,
+                latitude = latitude,
+                longitude = longitude
+            )
             
-            // Upload photo and get URL
-            val checkOutPhotoUrl = uploadPhoto(photoUri)
-            val checkOutAddress = getAddress(latitude, longitude)
-            
-            // CRITICAL FIX: Workers logged in via OTP are in 'workers' collection, not 'companions'
-            // Try workers collection first (OTP login flow), then fallback to companions
-            var contractorId = ""
-            var companionName = "Companion"
-            var dailyWage = 500.0
-            var currentDays = 0L
-            var currentEarnings = 0.0
-            
-            // First try: workers collection (OTP login stores workerId here)
-            val workerDoc = firestore.collection("workers")
-                .document(companionId)
-                .get()
-                .await()
-            
-            if (workerDoc.exists()) {
-                android.util.Log.d("CompanionRepo", "✅ Found worker in 'workers' for checkout")
-                contractorId = workerDoc.getString("contractorId") ?: workerDoc.getString("userId") ?: ""
-                companionName = workerDoc.getString("name") ?: "Companion"
-                dailyWage = workerDoc.getDouble("dailyWage") ?: 500.0
-                currentDays = workerDoc.getLong("totalDaysWorked") ?: 0
-                currentEarnings = workerDoc.getDouble("totalEarnings") ?: 0.0
+            if (result.success) {
+                android.util.Log.d("CompanionRepo", "✅ Check-out queued successfully: ${result.queueId}")
+                android.util.Log.d("CompanionRepo", "📝 Message: ${result.message}")
+                emit(Resource.Success(result.timestamp))
             } else {
-                // Fallback: companions collection
-                android.util.Log.d("CompanionRepo", "⚠️ Not found in 'workers', trying 'companions' for checkout")
-                val companionDoc = firestore.collection(collection)
-                    .document(companionId)
-                    .get()
-                    .await()
-                
-                if (companionDoc.exists()) {
-                    android.util.Log.d("CompanionRepo", "✅ Found in 'companions' for checkout")
-                    contractorId = companionDoc.getString("contractorId") ?: ""
-                    companionName = companionDoc.getString("name") ?: "Companion"
-                    dailyWage = companionDoc.getDouble("dailyWage") ?: 500.0
-                    currentDays = companionDoc.getLong("totalDaysWorked") ?: 0
-                    currentEarnings = companionDoc.getDouble("totalEarnings") ?: 0.0
-                } else {
-                    android.util.Log.e("CompanionRepo", "❌ Worker not found in either collection for checkout!")
-                }
+                android.util.Log.e("CompanionRepo", "❌ Check-out queue failed: ${result.message}")
+                emit(Resource.Error(result.message))
             }
-            
-            // Step 1: Get today's attendance record and calculate hours
-            val attendanceQuery = firestore.collection("attendance")
-                .whereEqualTo("workerId", companionId)
-                .whereEqualTo("dateString", today)
-                .get()
-                .await()
-            
-            var hoursWorked = 0.0
-            var isFullDay = false
-            var todayEarnings = 0.0
-            
-            if (!attendanceQuery.isEmpty) {
-                val attendanceDoc = attendanceQuery.documents[0]
-                val checkInTime = attendanceDoc.getTimestamp("checkInTime")
-                val checkOutTime = com.google.firebase.Timestamp.now()
-                @Suppress("UNUSED_VARIABLE") val checkInAddr = attendanceDoc.getString("checkInAddress") ?: ""
-                
-                // Calculate hours worked
-                if (checkInTime != null) {
-                    hoursWorked = (checkOutTime.seconds - checkInTime.seconds) / 3600.0
-                }
-                
-                // Classify: >= 6 hours = FULL_DAY, < 6 hours = HALF_DAY
-                isFullDay = hoursWorked >= 6.0
-                val attendanceType = if (isFullDay) "FULL_DAY" else "HALF_DAY"
-                todayEarnings = if (isFullDay) dailyWage else dailyWage / 2
-                
-                // Update attendance record with location
-                firestore.collection("attendance")
-                    .document(attendanceDoc.id)
-                    .update(mapOf(
-                        "checkOutTime" to checkOutTime,
-                        "type" to "CHECKOUT",  // Update type for FCM Cloud Function
-                        "status" to "CHECKED_OUT",
-                        "attendanceType" to attendanceType,
-                        "hoursWorked" to hoursWorked,
-                        "wageForDay" to todayEarnings,
-                        "checkOutPhotoUrl" to checkOutPhotoUrl,
-                        "checkOutAddress" to checkOutAddress,
-                        // IMPORTANT: Save checkout location coordinates
-                        "checkOutLatitude" to latitude,
-                        "checkOutLongitude" to longitude,
-                        "checkOutLocation" to hashMapOf("lat" to latitude, "lon" to longitude)
-                    )).await()
-                    
-                android.util.Log.d("CompanionRepo", "Attendance classified: $attendanceType, hours: $hoursWorked, location: ($latitude, $longitude)")
-            }
-            
-            // Step 2: Update worker/companion with new totals
-            val newDaysWorked = currentDays + 1
-            val newTotalEarnings = currentEarnings + todayEarnings
-            
-            // CRITICAL FIX: Update workers collection directly (where OTP workers are stored)
-            try {
-                firestore.collection("workers")
-                    .document(companionId)
-                    .update(mapOf(
-                        "lastCheckOut" to timestamp,
-                        "isCheckedIn" to false,
-                        "totalDaysWorked" to newDaysWorked,
-                        "totalEarnings" to newTotalEarnings
-                    )).await()
-                android.util.Log.d("CompanionRepo", "✅ Updated workers collection for checkout")
-            } catch (e: Exception) {
-                android.util.Log.w("CompanionRepo", "⚠️ Could not update workers doc: ${e.message}, trying companions")
-                // Fallback: Update companions collection
-                try {
-                    firestore.collection(collection)
-                        .document(companionId)
-                        .update(mapOf(
-                            "lastCheckOut" to timestamp,
-                            "isCheckedIn" to false,
-                            "totalDaysWorked" to newDaysWorked,
-                            "totalEarnings" to newTotalEarnings
-                        )).await()
-                    android.util.Log.d("CompanionRepo", "✅ Updated companions collection for checkout")
-                } catch (e2: Exception) {
-                    android.util.Log.e("CompanionRepo", "❌ Could not update either collection: ${e2.message}")
-                }
-            }
-            
-            // Step 4: Send check-out notification ONLY if attendance was actually updated
-            // IDEMPOTENCY: Use date-based notification ID - only one check-out notification per day per companion
-            val checkoutNotificationId = "checkout_${companionId}_${today}"
-            val formattedTime = java.text.SimpleDateFormat("hh:mm a", Locale.getDefault()).format(java.util.Date())
-            val classification = if (isFullDay) "FULL_DAY" else "HALF_DAY"
-            val hoursFormatted = String.format("%.1f", hoursWorked)
-            
-            // Check if attendance record existed and was in CHECKED_IN status (not already CHECKED_OUT)
-            val wasActuallyCheckedIn = !attendanceQuery.isEmpty && 
-                attendanceQuery.documents[0].getString("status") == "CHECKED_IN"
-            
-            if (contractorId.isNotEmpty() && wasActuallyCheckedIn) {
-                // Only send notification if this is a genuine new checkout (was checked in before)
-                android.util.Log.d("CompanionRepo", "📤 Sending checkout notification to contractor: $contractorId")
-                val notification = hashMapOf(
-                    "type" to "CHECKOUT",
-                    "priority" to "high",
-                    "title" to "🏁 Check-Out: $companionName",
-                    "message" to "$companionName completed $hoursFormatted hrs ($classification) - ₹${todayEarnings.toInt()}",
-                    "read" to false,
-                    "timestamp" to com.google.firebase.Timestamp.now(),
-                    "actionPayload" to hashMapOf(
-                        "companionId" to companionId,
-                        "companionName" to companionName,
-                        "checkOutTime" to timestamp.toString(),
-                        "checkOutTimeFormatted" to formattedTime,
-                        "hoursWorked" to hoursFormatted,
-                        "classification" to classification,
-                        "todayEarnings" to todayEarnings.toString(),
-                        "daysWorked" to newDaysWorked.toString(),
-                        "totalEarnings" to newTotalEarnings.toString(),
-                        "dailyWage" to dailyWage.toString(),
-                        "photoUrl" to checkOutPhotoUrl,
-                        "address" to checkOutAddress
-                    )
-                )
-                try {
-                    // Use document ID for idempotency - same ID = same notification (one per day)
-                    firestore.collection("users")
-                        .document(contractorId)
-                        .collection("notifications")
-                        .document(checkoutNotificationId)
-                        .set(notification)
-                        .await()
-                    android.util.Log.d("CompanionRepo", "✅ Checkout notification sent successfully!")
-                } catch (e: Exception) {
-                    android.util.Log.e("CompanionRepo", "⚠️ Failed to send checkout notification: ${e.message}")
-                }
-            } else if (contractorId.isEmpty()) {
-                android.util.Log.w("CompanionRepo", "⚠️ No contractorId - skipping checkout notification")
-            } else {
-                android.util.Log.d("CompanionRepo", "⚠️ Already checked out or not checked in - skipping duplicate notification")
-            }
-            
-            android.util.Log.d("CompanionRepo", "🎉 CHECK-OUT COMPLETE - returning success")
-            emit(Resource.Success(timestamp))
         } catch (e: Exception) {
-            android.util.Log.e("CompanionRepo", "Check-out failed: ${e.message}")
+            android.util.Log.e("CompanionRepo", "❌ Check-out exception: ${e.message}")
             emit(Resource.Error(e.message ?: "Failed to check out"))
         }
     }

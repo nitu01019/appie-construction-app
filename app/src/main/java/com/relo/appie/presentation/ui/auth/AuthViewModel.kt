@@ -41,7 +41,8 @@ class AuthViewModel @Inject constructor(
     private val globalUserProfileStore: com.relo.appie.data.cache.GlobalUserProfileStore,
     private val appPreloader: com.relo.appie.data.cache.AppPreloader,
     private val locationService: com.relo.appie.features.contractor_location.LocationService,
-    private val locationPersistenceService: com.relo.appie.features.contractor_location.LocationPersistenceService
+    private val locationPersistenceService: com.relo.appie.features.contractor_location.LocationPersistenceService,
+    private val appSessionManager: com.relo.appie.data.session.AppSessionManager
 ) : ViewModel() {
     
     // Login State
@@ -257,6 +258,10 @@ class AuthViewModel @Inject constructor(
                         is Resource.Success -> {
                             _loginState.value = UiState.Success(resource.data!!)
                             _currentUserState.value = UiState.Success(resource.data)
+                            
+                            // CRITICAL: Ensure data isolation - clear any previous user's data
+                            appSessionManager.onUserLogin(resource.data.uid)
+                            
                             // Populate global store with minimal data immediately
                             val minimalProfile = com.relo.appie.domain.model.UserProfile(
                                 userId = resource.data.uid,
@@ -319,6 +324,10 @@ class AuthViewModel @Inject constructor(
                         is Resource.Success -> {
                             _registerState.value = UiState.Success(resource.data!!)
                             _currentUserState.value = UiState.Success(resource.data)
+                            
+                            // CRITICAL: Ensure data isolation - clear any previous user's data
+                            appSessionManager.onUserLogin(resource.data.uid)
+                            
                             // Populate global store with minimal data immediately
                             val minimalProfile = com.relo.appie.domain.model.UserProfile(
                                 userId = resource.data.uid,
@@ -374,6 +383,10 @@ class AuthViewModel @Inject constructor(
                         is Resource.Success -> {
                             _loginState.value = UiState.Success(resource.data!!)
                             _currentUserState.value = UiState.Success(resource.data)
+                            
+                            // CRITICAL: Ensure data isolation - clear any previous user's data
+                            appSessionManager.onUserLogin(resource.data.uid)
+                            
                             // Populate global store with minimal data immediately
                             val minimalProfile = com.relo.appie.domain.model.UserProfile(
                                 userId = resource.data.uid,
@@ -438,15 +451,24 @@ class AuthViewModel @Inject constructor(
     }
     
     /**
-     * Sign out current user
+     * Sign out current user - COMPLETE DATA ISOLATION
+     * 
+     * Clears ALL user data:
+     * - All in-memory caches
+     * - All DataStore preferences
+     * - All Room database tables
+     * - All SharedPreferences
+     * - Companion session
+     * - Firebase Auth
+     * 
+     * After logout, app is like a FRESH INSTALL for the next user.
      */
     fun signOut() {
-        // Clear all caches on logout
-        appPreloader.clearAllCaches()
-        globalUserProfileStore.clearProfile()
-        
         viewModelScope.launch {
-            authRepository.logout()
+            // Use AppSessionManager for COMPLETE cleanup
+            appSessionManager.onUserLogout()
+            
+            android.util.Log.d("AuthViewModel", "✅ COMPLETE LOGOUT - All user data cleared")
         }
         _currentUserState.value = UiState.Empty
         _loginState.value = UiState.Empty

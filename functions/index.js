@@ -21,6 +21,63 @@
  * - Firestore: 10,000 writes/sec per database
  * - Cloud Functions: Auto-scales to 1000+ instances
  * 
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * NOTIFICATION CHANNEL IDs - FOR BACKEND DEVELOPERS
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 
+ * When sending FCM notifications, use these Android channel IDs.
+ * These are defined in: NotificationChannelManager.kt
+ * 
+ * ┌─────────────────────────┬──────────────────────────────────────┬──────────┐
+ * │ Channel ID              │ Use Case                             │ Priority │
+ * ├─────────────────────────┼──────────────────────────────────────┼──────────┤
+ * │ companion_status        │ Login/Logout (online/offline)        │ HIGH     │
+ * │ attendance_alerts       │ Check-in/Check-out notifications     │ MAX      │
+ * │ otp_requests            │ OTP login requests (time-sensitive)  │ MAX      │
+ * │ chat_messages           │ Chat messages                        │ HIGH     │
+ * │ project_updates         │ Project notifications                │ DEFAULT  │
+ * │ location_tracking       │ Location updates (silent)            │ LOW      │
+ * │ reminders               │ Voice/Project reminders              │ HIGH     │
+ * │ job_applications        │ Worker applications                  │ HIGH     │
+ * └─────────────────────────┴──────────────────────────────────────┴──────────┘
+ * 
+ * NOTIFICATION TYPES (for actionPayload.action or type field):
+ * ┌─────────────────────────┬──────────────────────────────────────────────────┐
+ * │ Type                    │ When to Use                                      │
+ * ├─────────────────────────┼──────────────────────────────────────────────────┤
+ * │ COMPANION_LOGIN_OTP     │ Companion requests OTP → Manager sees OTP code   │
+ * │ COMPANION_LOGIN         │ Companion successfully logged in                 │
+ * │ COMPANION_LOGOUT        │ Companion logged out                             │
+ * │ CHECKIN                 │ Companion checked in at work                     │
+ * │ CHECKOUT                │ Companion checked out from work                  │
+ * │ CHAT_MESSAGE            │ New chat message received                        │
+ * │ PROJECT_UPDATE          │ Project status changed                           │
+ * └─────────────────────────┴──────────────────────────────────────────────────┘
+ * 
+ * EXAMPLE FCM PAYLOAD:
+ * ```javascript
+ * const payload = {
+ *   token: fcmToken,
+ *   notification: {
+ *     title: '🟢 Rajesh is Online',
+ *     body: 'Rajesh logged in at 9:00 AM'
+ *   },
+ *   data: {
+ *     type: 'COMPANION_LOGIN',
+ *     companionId: 'worker123',
+ *     companionName: 'Rajesh'
+ *   },
+ *   android: {
+ *     priority: 'high',
+ *     notification: {
+ *       channelId: 'companion_status',  // ← From table above
+ *       priority: 'high'
+ *     }
+ *   }
+ * };
+ * await messaging.send(payload);
+ * ```
+ * 
  * DEPLOYMENT:
  *   cd functions && npm install && firebase deploy --only functions
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1828,4 +1885,2109 @@ exports.requestOnDemandLocation = functions
         }
     });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// COMPANION OTP LOGIN NOTIFICATION
+// ═══════════════════════════════════════════════════════════════════════════════
+// 
+// When a Companion requests to login, the app writes to:
+// /contractors/{managerId}/notifications/{auto-id}
+// 
+// This function sends an INSTANT FCM push to the Manager so they see it
+// immediately, even if the app is in background.
+//
+// DATA STRUCTURE:
+// ───────────────
+// {
+//   type: "COMPANION_LOGIN_OTP",
+//   otp: "123456",
+//   companionPhone: "+919876543210",
+//   companionName: "Worker Name",
+//   read: false,
+//   createdAt: Timestamp,
+//   expiresAt: Timestamp
+// }
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * When OTP notification is created for Manager, send FCM push instantly
+ * 
+ * Path: contractors/{contractorId}/notifications/{notificationId}
+ * 
+ * INSTANT DELIVERY: High-priority FCM with 0 TTL
+ */
+exports.onCompanionOtpNotification = functions.firestore
+    .document('contractors/{contractorId}/notifications/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const notification = snap.data();
+        const contractorId = context.params.contractorId;
+        const notificationId = context.params.notificationId;
+        
+        // Process OTP notifications - supports both type names for compatibility
+        // LOGIN_REQUEST = Used by Android app (matches NotificationType.LOGIN_REQUEST)
+        // COMPANION_LOGIN_OTP = Legacy/alternative type name
+        if (notification.type !== 'COMPANION_LOGIN_OTP' && notification.type !== 'LOGIN_REQUEST') {
+            console.log(`⏭️ Skipping non-OTP notification: ${notification.type}`);
+            return null;
+        }
+        
+        const otp = notification.otp || (notification.actionPayload ? notification.actionPayload.otp : '') || '';
+        const companionPhone = notification.companionPhone || (notification.actionPayload ? notification.actionPayload.phoneNumber : '') || '';
+        const companionName = notification.companionName || (notification.actionPayload ? notification.actionPayload.workerName : '') || 'Companion';
+        
+        console.log(`🔐 OTP Login Request: ${companionName} (${companionPhone}) → Manager ${contractorId}`);
+        console.log(`   OTP: ${otp}`);
+        
+        try {
+            // Get contractor's FCM token
+            let fcmToken = null;
+            
+            // Try contractors collection first
+            let contractorDoc = await db.collection('contractors').doc(contractorId).get();
+            if (contractorDoc.exists && contractorDoc.data().fcmToken) {
+                fcmToken = contractorDoc.data().fcmToken;
+            }
+            
+            // Fallback to users collection
+            if (!fcmToken) {
+                contractorDoc = await db.collection('users').doc(contractorId).get();
+                if (contractorDoc.exists && contractorDoc.data().fcmToken) {
+                    fcmToken = contractorDoc.data().fcmToken;
+                }
+            }
+            
+            // Fallback to managers collection
+            if (!fcmToken) {
+                contractorDoc = await db.collection('managers').doc(contractorId).get();
+                if (contractorDoc.exists && contractorDoc.data().fcmToken) {
+                    fcmToken = contractorDoc.data().fcmToken;
+                }
+            }
+            
+            if (!fcmToken) {
+                console.log(`⚠️ No FCM token found for contractor ${contractorId}`);
+                return null;
+            }
+            
+            const title = '🔐 Login OTP Request';
+            const body = `${companionName} is trying to login. OTP: ${otp}`;
+            
+            // ═══════════════════════════════════════════════════════════════════════
+            // INSTANT DELIVERY PAYLOAD - High Priority + 0 TTL
+            // ═══════════════════════════════════════════════════════════════════════
+            const payload = {
+                token: fcmToken,
+                notification: {
+                    title: title,
+                    body: body,
+                },
+                data: {
+                    type: 'COMPANION_LOGIN_OTP',
+                    notificationId: notificationId,
+                    otp: otp,
+                    companionPhone: companionPhone,
+                    companionName: companionName,
+                    timestamp: String(Date.now()),
+                    click_action: 'OPEN_NOTIFICATIONS',
+                },
+                // INSTANT DELIVERY CONFIG
+                android: {
+                    priority: 'high',
+                    ttl: 0, // No batching - send immediately
+                    notification: {
+                        channelId: 'otp_alerts',
+                        priority: 'max',
+                        defaultSound: true,
+                        defaultVibrateTimings: true,
+                        tag: `otp_${companionPhone}`, // Replace previous OTP notification for same phone
+                    }
+                },
+                apns: {
+                    headers: {
+                        'apns-priority': '10', // Highest priority for iOS
+                        'apns-push-type': 'alert',
+                        'apns-collapse-id': `otp_${companionPhone}`, // Replace previous for same phone
+                    },
+                    payload: {
+                        aps: {
+                            alert: {
+                                title: title,
+                                body: body
+                            },
+                            sound: 'default',
+                            badge: 1,
+                            'mutable-content': 1
+                        }
+                    }
+                }
+            };
+            
+            const response = await messaging.send(payload);
+            console.log(`✅ OTP notification FCM sent to contractor ${contractorId}:`, response);
+            
+            return response;
+            
+        } catch (error) {
+            console.error('❌ Error sending OTP FCM notification:', error);
+            // Don't throw - the in-app notification still works
+            return null;
+        }
+    });
+
+/**
+ * Also listen to users collection for backwards compatibility
+ * 
+ * Path: users/{userId}/notifications/{notificationId}
+ */
+exports.onCompanionOtpNotificationUsers = functions.firestore
+    .document('users/{userId}/notifications/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const notification = snap.data();
+        const userId = context.params.userId;
+        const notificationId = context.params.notificationId;
+        
+        // Process OTP notifications - supports both type names for compatibility
+        // LOGIN_REQUEST = Used by Android app (matches NotificationType.LOGIN_REQUEST)
+        // COMPANION_LOGIN_OTP = Legacy/alternative type name
+        if (notification.type !== 'COMPANION_LOGIN_OTP' && notification.type !== 'LOGIN_REQUEST') {
+            return null;
+        }
+        
+        const otp = notification.otp || (notification.actionPayload ? notification.actionPayload.otp : '') || '';
+        const companionPhone = notification.companionPhone || (notification.actionPayload ? notification.actionPayload.phoneNumber : '') || '';
+        const companionName = notification.companionName || (notification.actionPayload ? notification.actionPayload.workerName : '') || 'Companion';
+        
+        console.log(`🔐 OTP Login Request (users): ${companionName} → User ${userId}`);
+        
+        try {
+            // Get user's FCM token
+            const userDoc = await db.collection('users').doc(userId).get();
+            
+            if (!userDoc.exists || !userDoc.data().fcmToken) {
+                console.log(`⚠️ No FCM token for user ${userId}`);
+                return null;
+            }
+            
+            const fcmToken = userDoc.data().fcmToken;
+            const title = '🔐 Login OTP Request';
+            const body = `${companionName} is trying to login. OTP: ${otp}`;
+            
+            const payload = {
+                token: fcmToken,
+                notification: {
+                    title: title,
+                    body: body,
+                },
+                data: {
+                    type: 'COMPANION_LOGIN_OTP',
+                    notificationId: notificationId,
+                    otp: otp,
+                    companionPhone: companionPhone,
+                    companionName: companionName,
+                    timestamp: String(Date.now()),
+                    click_action: 'OPEN_NOTIFICATIONS',
+                },
+                android: {
+                    priority: 'high',
+                    ttl: 0,
+                    notification: {
+                        channelId: 'otp_alerts',
+                        priority: 'max',
+                        defaultSound: true,
+                        defaultVibrateTimings: true,
+                        tag: `otp_${companionPhone}`,
+                    }
+                },
+                apns: {
+                    headers: {
+                        'apns-priority': '10',
+                        'apns-push-type': 'alert',
+                        'apns-collapse-id': `otp_${companionPhone}`,
+                    },
+                    payload: {
+                        aps: {
+                            alert: { title, body },
+                            sound: 'default',
+                            badge: 1
+                        }
+                    }
+                }
+            };
+            
+            const response = await messaging.send(payload);
+            console.log(`✅ OTP FCM sent (users collection):`, response);
+            
+            return response;
+            
+        } catch (error) {
+            console.error('❌ Error sending OTP FCM (users):', error);
+            return null;
+        }
+    });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// DUAL OTP DELIVERY SYSTEM - SMS + In-App Notification
+// ═══════════════════════════════════════════════════════════════════════════════
+// 
+// TWO INDEPENDENT BRANCHES:
+// 1. In-App Notification → Manager sees OTP in app (always works)
+// 2. SMS → Sent to Companion's phone (primary) with fallback providers
+//
+// If one fails, the other still works!
+// ═══════════════════════════════════════════════════════════════════════════════
+// 🔐 OTP PUSH NOTIFICATION TO MANAGER
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Send OTP Push Notification to Manager - Callable Cloud Function
+ * 
+ * Called when companion requests OTP login. Sends FCM push to manager
+ * even if their app is in background or killed.
+ * 
+ * DELIVERY CHANNELS:
+ * 1. FCM Push (primary) - Works when app is background/killed
+ * 2. FCM Topic (backup) - Reaches all manager devices
+ * 
+ * @param {string} contractorId - Manager's user ID
+ * @param {string} title - Notification title
+ * @param {string} body - Notification body
+ * @param {string} otp - The OTP code
+ * @param {string} companionName - Companion requesting login
+ * @param {string} expiresAt - OTP expiry timestamp
+ */
+exports.sendOtpPushNotification = functions.https.onCall(async (data, context) => {
+    const { contractorId, title, body, type, otp, companionName, expiresAt } = data;
+    
+    console.log(`🔐 OTP Push Notification Request`);
+    console.log(`   Manager: ${contractorId}`);
+    console.log(`   Companion: ${companionName}`);
+    console.log(`   Type: ${type}`);
+    
+    if (!contractorId) {
+        console.error('❌ Missing contractorId');
+        return { success: false, message: 'Missing contractor ID' };
+    }
+    
+    try {
+        // Get manager's FCM token
+        let fcmToken = null;
+        
+        // Try contractors collection first
+        const contractorDoc = await db.collection('contractors').doc(contractorId).get();
+        if (contractorDoc.exists && contractorDoc.data().fcmToken) {
+            fcmToken = contractorDoc.data().fcmToken;
+        }
+        
+        // Fallback to users collection
+        if (!fcmToken) {
+            const userDoc = await db.collection('users').doc(contractorId).get();
+            if (userDoc.exists && userDoc.data().fcmToken) {
+                fcmToken = userDoc.data().fcmToken;
+            }
+        }
+        
+        if (!fcmToken) {
+            console.log(`⚠️ Manager ${contractorId} has no FCM token - cannot send push`);
+            return { 
+                success: false, 
+                message: 'Manager FCM token not found',
+                fallback: 'in_app_notification' 
+            };
+        }
+        
+        // Build high-priority notification payload
+        const payload = {
+            token: fcmToken,
+            notification: {
+                title: title || '🔐 Login OTP Request',
+                body: body || `${companionName} is requesting to login`
+            },
+            data: {
+                type: type || 'COMPANION_LOGIN_OTP',
+                otp: otp || '',
+                companionName: companionName || '',
+                expiresAt: expiresAt || '',
+                timestamp: String(Date.now()),
+                click_action: 'OPEN_OTP_NOTIFICATION'
+            },
+            // INSTANT DELIVERY - High priority, no batching
+            android: {
+                priority: 'high',
+                ttl: 0, // Immediate delivery
+                notification: {
+                    channelId: 'otp_alerts',
+                    priority: 'max',
+                    defaultSound: true,
+                    defaultVibrateTimings: true,
+                    icon: 'ic_notification'
+                }
+            },
+            apns: {
+                headers: {
+                    'apns-priority': '10',
+                    'apns-push-type': 'alert'
+                },
+                payload: {
+                    aps: {
+                        alert: {
+                            title: title || '🔐 Login OTP Request',
+                            body: body || `${companionName} is requesting to login`
+                        },
+                        sound: 'default',
+                        badge: 1,
+                        'content-available': 1
+                    }
+                }
+            }
+        };
+        
+        // Send with retry
+        const response = await withRetry(() => messaging.send(payload));
+        
+        console.log(`✅ OTP push notification sent successfully: ${response}`);
+        
+        return {
+            success: true,
+            messageId: response,
+            message: 'Push notification sent to manager'
+        };
+        
+    } catch (error) {
+        console.error('❌ Error sending OTP push:', error.message);
+        
+        // Check if token is invalid/expired
+        if (error.code === 'messaging/registration-token-not-registered' ||
+            error.code === 'messaging/invalid-registration-token') {
+            console.log('⚠️ Manager FCM token is invalid - needs refresh');
+            
+            // Clean up invalid token
+            try {
+                await db.collection('contractors').doc(contractorId).update({
+                    fcmToken: admin.firestore.FieldValue.delete()
+                });
+                await db.collection('users').doc(contractorId).update({
+                    fcmToken: admin.firestore.FieldValue.delete()
+                });
+            } catch (e) {
+                // Ignore cleanup errors
+            }
+        }
+        
+        return {
+            success: false,
+            message: error.message,
+            fallback: 'in_app_notification'
+        };
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Send OTP via SMS - Callable Cloud Function
+ * 
+ * DUAL SMS PROVIDERS with automatic fallback:
+ * 1. Primary: Firebase Phone Auth (handled client-side)
+ * 2. Fallback: MSG91 (India) or Twilio (International)
+ * 
+ * Called when Firebase Phone Auth fails on client
+ */
+exports.sendOtpSms = functions.https.onCall(async (data, context) => {
+    const { phoneNumber, otp, workerName, fallbackProvider } = data;
+    
+    console.log(`📱 SMS OTP Request: ${phoneNumber} (${workerName})`);
+    console.log(`   Provider: ${fallbackProvider || 'auto'}`);
+    
+    if (!phoneNumber || !otp) {
+        throw new functions.https.HttpsError('invalid-argument', 'Phone number and OTP are required');
+    }
+    
+    // Normalize phone number
+    let normalizedPhone = phoneNumber.replace(/[\s\-()]/g, '');
+    if (!normalizedPhone.startsWith('+')) {
+        if (normalizedPhone.length === 10) {
+            normalizedPhone = '+91' + normalizedPhone; // Default to India
+        } else if (normalizedPhone.length > 10) {
+            normalizedPhone = '+' + normalizedPhone;
+        }
+    }
+    
+    const smsMessage = `Your Appie login OTP is: ${otp}. Valid for 5 minutes. Do not share with anyone.`;
+    
+    try {
+        // Try MSG91 first (better for India, cheaper)
+        const msg91Result = await sendViaMSG91(normalizedPhone, smsMessage, otp);
+        if (msg91Result.success) {
+            console.log(`✅ SMS sent via MSG91 to ${normalizedPhone}`);
+            return { 
+                success: true, 
+                provider: 'MSG91',
+                message: 'OTP sent to your phone'
+            };
+        }
+        
+        // Fallback to Twilio
+        console.log(`⚠️ MSG91 failed, trying Twilio...`);
+        const twilioResult = await sendViaTwilio(normalizedPhone, smsMessage);
+        if (twilioResult.success) {
+            console.log(`✅ SMS sent via Twilio to ${normalizedPhone}`);
+            return { 
+                success: true, 
+                provider: 'Twilio',
+                message: 'OTP sent to your phone'
+            };
+        }
+        
+        // Both failed
+        console.error(`❌ All SMS providers failed for ${normalizedPhone}`);
+        return {
+            success: false,
+            provider: 'none',
+            message: 'SMS sending failed. Please ask your contractor for the OTP.'
+        };
+        
+    } catch (error) {
+        console.error('❌ SMS sending error:', error);
+        return {
+            success: false,
+            provider: 'none',
+            message: 'SMS service unavailable. Please ask your contractor for the OTP.'
+        };
+    }
+});
+
+/**
+ * Send SMS via MSG91 (Best for India)
+ * 
+ * Setup: Add MSG91 authkey to Firebase config
+ * firebase functions:config:set msg91.authkey="YOUR_AUTH_KEY" msg91.senderid="APPIE"
+ */
+async function sendViaMSG91(phoneNumber, message, otp) {
+    try {
+        const authKey = functions.config().msg91?.authkey;
+        const senderId = functions.config().msg91?.senderid || 'APPIE';
+        const templateId = functions.config().msg91?.templateid;
+        
+        if (!authKey) {
+            console.log('⚠️ MSG91 not configured');
+            return { success: false, error: 'MSG91 not configured' };
+        }
+        
+        // Remove + from phone for MSG91
+        const phone = phoneNumber.replace('+', '');
+        
+        // MSG91 OTP API
+        const response = await fetch(`https://api.msg91.com/api/v5/otp?template_id=${templateId}&mobile=${phone}&authkey=${authKey}&otp=${otp}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        const result = await response.json();
+        
+        if (result.type === 'success') {
+            return { success: true };
+        } else {
+            console.log('MSG91 error:', result);
+            return { success: false, error: result.message };
+        }
+        
+    } catch (error) {
+        console.error('MSG91 error:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+/**
+ * Send SMS via Twilio (International, reliable)
+ * 
+ * Setup: Add Twilio credentials to Firebase config
+ * firebase functions:config:set twilio.sid="YOUR_SID" twilio.token="YOUR_TOKEN" twilio.phone="YOUR_PHONE"
+ */
+async function sendViaTwilio(phoneNumber, message) {
+    try {
+        const accountSid = functions.config().twilio?.sid;
+        const authToken = functions.config().twilio?.token;
+        const twilioPhone = functions.config().twilio?.phone;
+        
+        if (!accountSid || !authToken || !twilioPhone) {
+            console.log('⚠️ Twilio not configured');
+            return { success: false, error: 'Twilio not configured' };
+        }
+        
+        const client = require('twilio')(accountSid, authToken);
+        
+        const result = await client.messages.create({
+            body: message,
+            from: twilioPhone,
+            to: phoneNumber
+        });
+        
+        console.log('Twilio message SID:', result.sid);
+        return { success: true, sid: result.sid };
+        
+    } catch (error) {
+        console.error('Twilio error:', error);
+        return { success: false, error: error.message };
+    }
+}
+
+/**
+ * Verify OTP and create companion session - Callable function
+ * 
+ * This provides a server-side verification path when:
+ * 1. Firebase Phone Auth is unavailable
+ * 2. Manager shared the OTP verbally
+ */
+exports.verifyCompanionOtp = functions.https.onCall(async (data, context) => {
+    const { phoneNumber, otp } = data;
+    
+    console.log(`🔐 OTP Verification Request: ${phoneNumber}`);
+    
+    if (!phoneNumber || !otp) {
+        throw new functions.https.HttpsError('invalid-argument', 'Phone number and OTP are required');
+    }
+    
+    try {
+        // Check otp_requests collection
+        const otpDoc = await db.collection('otp_requests').doc(phoneNumber).get();
+        
+        if (!otpDoc.exists) {
+            return { success: false, message: 'No OTP request found. Please request a new OTP.' };
+        }
+        
+        const otpData = otpDoc.data();
+        const storedOtp = otpData.otp;
+        const expiresAt = otpData.expiresAt;
+        const verified = otpData.verified || false;
+        const attempts = (otpData.attempts || 0) + 1;
+        
+        // Update attempts
+        await db.collection('otp_requests').doc(phoneNumber).update({ attempts });
+        
+        // Check if already verified
+        if (verified) {
+            return { success: false, message: 'OTP already used. Please request a new OTP.' };
+        }
+        
+        // Check expiry
+        if (Date.now() > expiresAt) {
+            return { success: false, message: 'OTP expired. Please request a new OTP.' };
+        }
+        
+        // Check attempts (max 5)
+        if (attempts > 5) {
+            return { success: false, message: 'Too many attempts. Please request a new OTP.' };
+        }
+        
+        // Verify OTP
+        if (storedOtp === otp) {
+            // Mark as verified
+            await db.collection('otp_requests').doc(phoneNumber).update({ verified: true });
+            
+            // Get worker data
+            const workerQuery = await db.collection('workers')
+                .where('phone', '==', phoneNumber)
+                .limit(1)
+                .get();
+            
+            if (workerQuery.empty) {
+                return { success: false, message: 'Worker not found.' };
+            }
+            
+            const workerDoc = workerQuery.docs[0];
+            const workerData = workerDoc.data();
+            
+            console.log(`✅ OTP verified for ${workerData.name} (${phoneNumber})`);
+            
+            return {
+                success: true,
+                message: 'OTP verified successfully!',
+                worker: {
+                    workerId: workerDoc.id,
+                    name: workerData.name,
+                    phone: workerData.phone,
+                    contractorId: workerData.contractorId
+                }
+            };
+        } else {
+            const remaining = 5 - attempts;
+            return { 
+                success: false, 
+                message: `Invalid OTP. ${remaining} attempts remaining.`
+            };
+        }
+        
+    } catch (error) {
+        console.error('OTP verification error:', error);
+        throw new functions.https.HttpsError('internal', 'Verification failed. Please try again.');
+    }
+});
+
+/**
+ * Request OTP - Stores OTP and triggers both delivery channels
+ * 
+ * This is the main entry point for companion login:
+ * 1. Validates phone exists in workers collection
+ * 2. Generates OTP
+ * 3. Stores in Firestore (for verification)
+ * 4. Sends to Manager app (in-app notification)
+ * 5. Optionally sends SMS (if Firebase Phone Auth failed on client)
+ */
+exports.requestCompanionOtp = functions.https.onCall(async (data, context) => {
+    const { phoneNumber, sendSms } = data;
+    
+    console.log(`📱 Companion OTP Request: ${phoneNumber}`);
+    
+    if (!phoneNumber) {
+        throw new functions.https.HttpsError('invalid-argument', 'Phone number is required');
+    }
+    
+    // Normalize phone
+    let normalizedPhone = phoneNumber.replace(/[\s\-()]/g, '');
+    if (!normalizedPhone.startsWith('+')) {
+        if (normalizedPhone.length === 10) {
+            normalizedPhone = '+91' + normalizedPhone;
+        } else if (normalizedPhone.length > 10) {
+            normalizedPhone = '+' + normalizedPhone;
+        }
+    }
+    
+    try {
+        // Find worker by phone
+        const workerQuery = await db.collection('workers')
+            .where('phone', '==', normalizedPhone)
+            .limit(1)
+            .get();
+        
+        if (workerQuery.empty) {
+            return {
+                success: false,
+                message: 'This phone number is not registered. Please contact your contractor.'
+            };
+        }
+        
+        const workerDoc = workerQuery.docs[0];
+        const workerData = workerDoc.data();
+        const contractorId = workerData.contractorId;
+        const workerName = workerData.name || 'Companion';
+        
+        if (!contractorId) {
+            return {
+                success: false,
+                message: 'No contractor linked. Please ask your contractor to re-add you.'
+            };
+        }
+        
+        // Rate limiting - max 1 OTP per minute
+        const existingOtp = await db.collection('otp_requests').doc(normalizedPhone).get();
+        if (existingOtp.exists) {
+            const lastRequest = existingOtp.data().createdAt || 0;
+            if (Date.now() - lastRequest < 60000) {
+                const waitSeconds = Math.ceil((60000 - (Date.now() - lastRequest)) / 1000);
+                return {
+                    success: false,
+                    rateLimited: true,
+                    message: `Please wait ${waitSeconds} seconds before requesting again.`
+                };
+            }
+        }
+        
+        // Generate OTP
+        const otp = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = Date.now() + (5 * 60 * 1000); // 5 minutes
+        
+        // Store OTP request
+        await db.collection('otp_requests').doc(normalizedPhone).set({
+            otp: otp,
+            phoneNumber: normalizedPhone,
+            workerName: workerName,
+            workerId: workerDoc.id,
+            contractorId: contractorId,
+            expiresAt: expiresAt,
+            createdAt: Date.now(),
+            verified: false,
+            attempts: 0,
+            smsStatus: sendSms ? 'pending' : 'not_requested',
+            inAppStatus: 'pending'
+        });
+        
+        // Get contractor name for user-friendly message
+        let contractorName = 'Your Contractor';
+        const contractorDoc = await db.collection('contractors').doc(contractorId).get();
+        if (contractorDoc.exists) {
+            contractorName = contractorDoc.data().name || contractorName;
+        }
+        
+        // BRANCH 1: Send In-App Notification to Manager (always)
+        const notificationData = {
+            type: 'COMPANION_LOGIN_OTP',
+            otp: otp,
+            companionPhone: normalizedPhone,
+            companionName: workerName,
+            read: false,
+            createdAt: admin.firestore.Timestamp.now(),
+            expiresAt: admin.firestore.Timestamp.fromMillis(expiresAt)
+        };
+        
+        // Write to contractors collection
+        await db.collection('contractors')
+            .doc(contractorId)
+            .collection('notifications')
+            .add(notificationData);
+        
+        // Also write to users collection (for backward compatibility)
+        await db.collection('users')
+            .doc(contractorId)
+            .collection('notifications')
+            .add(notificationData);
+        
+        console.log(`✅ In-App OTP notification sent to contractor: ${contractorId}`);
+        
+        // Update status
+        await db.collection('otp_requests').doc(normalizedPhone).update({
+            inAppStatus: 'sent'
+        });
+        
+        // BRANCH 2: Send SMS (if requested and Firebase Phone Auth failed)
+        let smsResult = { success: false, provider: 'firebase_client' };
+        if (sendSms) {
+            const smsMessage = `Your Appie login OTP is: ${otp}. Valid for 5 minutes.`;
+            
+            // Try MSG91 first
+            smsResult = await sendViaMSG91(normalizedPhone, smsMessage, otp);
+            
+            if (!smsResult.success) {
+                // Try Twilio
+                smsResult = await sendViaTwilio(normalizedPhone, smsMessage);
+                if (smsResult.success) {
+                    smsResult.provider = 'Twilio';
+                }
+            } else {
+                smsResult.provider = 'MSG91';
+            }
+            
+            // Update SMS status
+            await db.collection('otp_requests').doc(normalizedPhone).update({
+                smsStatus: smsResult.success ? 'sent' : 'failed',
+                smsProvider: smsResult.provider
+            });
+        }
+        
+        return {
+            success: true,
+            message: sendSms && smsResult.success 
+                ? `OTP sent to your phone and ${contractorName}'s app.`
+                : `OTP sent to ${contractorName}'s app. They will share it with you.`,
+            contractorName: contractorName,
+            inAppSent: true,
+            smsSent: smsResult.success,
+            smsProvider: smsResult.provider
+        };
+        
+    } catch (error) {
+        console.error('❌ OTP request error:', error);
+        throw new functions.https.HttpsError('internal', 'Failed to send OTP. Please try again.');
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 🚦 SERVER-SIDE RATE LIMITING - Enforced at Firestore level
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Rate limit configuration stored in Firestore
+ * Path: rate_limits/{userId}
+ * 
+ * This provides server-side enforcement that cannot be bypassed by clients.
+ * Works in conjunction with client-side rate limiter for UX.
+ */
+const RATE_LIMIT_CONFIG = {
+    // Message limits
+    MESSAGES_PER_MINUTE: 60,
+    MESSAGES_PER_HOUR: 500,
+    MEDIA_PER_MINUTE: 5,
+    
+    // Burst protection
+    BURST_LIMIT: 10,
+    BURST_WINDOW_SECONDS: 10,
+    
+    // Cooldown after limit hit
+    COOLDOWN_MINUTES: 5
+};
+
+/**
+ * Server-side rate limit check for chat messages
+ * Called before allowing message write via Firestore rules callable
+ * 
+ * @param {string} userId - User attempting to send message
+ * @param {string} chatType - 'global' or 'project'
+ * @returns {Object} - { allowed: boolean, reason?: string, retryAfterMs?: number }
+ */
+async function checkServerRateLimit(userId, chatType = 'text') {
+    const now = Date.now();
+    const rateLimitRef = db.collection('rate_limits').doc(userId);
+    
+    try {
+        const doc = await rateLimitRef.get();
+        const data = doc.exists ? doc.data() : null;
+        
+        // Check if user is in cooldown
+        if (data?.cooldownUntil && data.cooldownUntil > now) {
+            const retryAfterMs = data.cooldownUntil - now;
+            return {
+                allowed: false,
+                reason: 'Rate limit exceeded. Please wait before sending more messages.',
+                retryAfterMs
+            };
+        }
+        
+        // Calculate current minute and hour windows
+        const currentMinute = Math.floor(now / 60000);
+        const currentHour = Math.floor(now / 3600000);
+        
+        // Get counts from stored data
+        const minuteCount = (data?.minuteWindow === currentMinute) ? (data?.minuteCount || 0) : 0;
+        const hourCount = (data?.hourWindow === currentHour) ? (data?.hourCount || 0) : 0;
+        
+        // Check burst (last 10 seconds)
+        const recentMessages = data?.recentTimestamps?.filter(t => t > now - 10000) || [];
+        
+        // Determine limits based on message type
+        const minuteLimit = chatType === 'media' ? RATE_LIMIT_CONFIG.MEDIA_PER_MINUTE : RATE_LIMIT_CONFIG.MESSAGES_PER_MINUTE;
+        
+        // Check limits
+        if (recentMessages.length >= RATE_LIMIT_CONFIG.BURST_LIMIT) {
+            // Set cooldown
+            await rateLimitRef.set({
+                ...data,
+                cooldownUntil: now + (RATE_LIMIT_CONFIG.COOLDOWN_MINUTES * 60000),
+                lastViolation: now,
+                violationType: 'burst'
+            }, { merge: true });
+            
+            return {
+                allowed: false,
+                reason: 'Too many messages too fast. Please slow down.',
+                retryAfterMs: RATE_LIMIT_CONFIG.BURST_WINDOW_SECONDS * 1000
+            };
+        }
+        
+        if (minuteCount >= minuteLimit) {
+            return {
+                allowed: false,
+                reason: `Message limit reached (${minuteLimit}/minute). Try again in a moment.`,
+                retryAfterMs: 60000 - (now % 60000)
+            };
+        }
+        
+        if (hourCount >= RATE_LIMIT_CONFIG.MESSAGES_PER_HOUR) {
+            return {
+                allowed: false,
+                reason: 'Hourly message limit reached. Please try again later.',
+                retryAfterMs: 3600000 - (now % 3600000)
+            };
+        }
+        
+        // Update rate limit counters
+        const updatedTimestamps = [...recentMessages, now].slice(-20); // Keep last 20
+        
+        await rateLimitRef.set({
+            minuteWindow: currentMinute,
+            minuteCount: minuteCount + 1,
+            hourWindow: currentHour,
+            hourCount: hourCount + 1,
+            recentTimestamps: updatedTimestamps,
+            lastMessage: now,
+            cooldownUntil: null
+        }, { merge: true });
+        
+        return { allowed: true };
+        
+    } catch (error) {
+        console.error('Rate limit check error:', error);
+        // Fail open - allow message but log error
+        return { allowed: true, warning: 'Rate limit check failed' };
+    }
+}
+
+/**
+ * Callable function for client to check rate limit before sending
+ * This provides instant feedback to UI without waiting for Firestore trigger
+ */
+exports.checkMessageRateLimit = functions
+    .runWith({ timeoutSeconds: 10, memory: '128MB' })
+    .https.onCall(async (data, context) => {
+        if (!context.auth) {
+            throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
+        }
+        
+        const userId = context.auth.uid;
+        const messageType = data.messageType || 'text';
+        
+        return await checkServerRateLimit(userId, messageType);
+    });
+
+/**
+ * Firestore trigger to enforce rate limits on message creation
+ * This is the server-side enforcement that cannot be bypassed
+ */
+exports.enforceGlobalChatRateLimit = functions
+    .runWith({ timeoutSeconds: 30, memory: '256MB' })
+    .firestore
+    .document('managers/{managerId}/global_chat_messages/{messageId}')
+    .onCreate(async (snap, context) => {
+        const message = snap.data();
+        const senderId = message.senderId;
+        
+        if (!senderId) return { skipped: true, reason: 'No sender ID' };
+        
+        const rateLimitResult = await checkServerRateLimit(senderId, message.type || 'text');
+        
+        if (!rateLimitResult.allowed) {
+            // Delete the message that violated rate limit
+            console.warn(`🚫 Rate limit violation by ${senderId}: ${rateLimitResult.reason}`);
+            
+            try {
+                await snap.ref.delete();
+                console.log(`🗑️ Deleted rate-limited message from ${senderId}`);
+                
+                // Notify user via their FCM token
+                const token = await getFcmToken(senderId);
+                if (token) {
+                    await messaging.send({
+                        token,
+                        notification: {
+                            title: '⚠️ Message Not Sent',
+                            body: rateLimitResult.reason
+                        },
+                        data: {
+                            type: 'RATE_LIMIT_ERROR',
+                            retryAfterMs: String(rateLimitResult.retryAfterMs || 0)
+                        }
+                    });
+                }
+            } catch (deleteError) {
+                console.error('Failed to delete rate-limited message:', deleteError);
+            }
+            
+            return { deleted: true, reason: rateLimitResult.reason };
+        }
+        
+        return { allowed: true };
+    });
+
+exports.enforceProjectChatRateLimit = functions
+    .runWith({ timeoutSeconds: 30, memory: '256MB' })
+    .firestore
+    .document('projects/{projectId}/chat_messages/{messageId}')
+    .onCreate(async (snap, context) => {
+        const message = snap.data();
+        const senderId = message.senderId;
+        
+        if (!senderId) return { skipped: true, reason: 'No sender ID' };
+        
+        const rateLimitResult = await checkServerRateLimit(senderId, message.type || 'text');
+        
+        if (!rateLimitResult.allowed) {
+            console.warn(`🚫 Rate limit violation by ${senderId}: ${rateLimitResult.reason}`);
+            
+            try {
+                await snap.ref.delete();
+                console.log(`🗑️ Deleted rate-limited message from ${senderId}`);
+            } catch (deleteError) {
+                console.error('Failed to delete rate-limited message:', deleteError);
+            }
+            
+            return { deleted: true, reason: rateLimitResult.reason };
+        }
+        
+        return { allowed: true };
+    });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 🧹 CACHE INVALIDATION ON ACCOUNT DELETION/CHANGE
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Cache invalidation event structure
+ * Path: cache_invalidation_events/{eventId}
+ * 
+ * When a user's account is deleted or changes manager, this creates an event
+ * that invalidates all cached data for that user. Clients listen to this
+ * collection and clear their local cache when they see their event.
+ */
+
+/**
+ * Triggered when a user document is deleted
+ * Creates cache invalidation event for all clients
+ */
+exports.onUserDeleted = functions
+    .runWith({ timeoutSeconds: 60, memory: '256MB' })
+    .firestore
+    .document('users/{userId}')
+    .onDelete(async (snap, context) => {
+        const userId = context.params.userId;
+        const userData = snap.data();
+        
+        console.log(`🗑️ User deleted: ${userId}`);
+        
+        try {
+            // Create cache invalidation event
+            const eventId = `user_deleted_${userId}_${Date.now()}`;
+            await db.collection('cache_invalidation_events').doc(eventId).set({
+                type: 'USER_DELETED',
+                userId: userId,
+                affectedManagerId: userData?.contractorId || userData?.managerId || null,
+                timestamp: admin.firestore.FieldValue.serverTimestamp(),
+                expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
+                action: 'CLEAR_ALL_CACHE',
+                reason: 'Account deleted'
+            });
+            
+            console.log(`✅ Cache invalidation event created: ${eventId}`);
+            
+            // Clean up user's data in batches
+            const cleanupTasks = [];
+            
+            // Delete from rate_limits
+            cleanupTasks.push(db.collection('rate_limits').doc(userId).delete().catch(() => {}));
+            
+            // Delete user's chat_meta
+            const chatMetaSnapshot = await db.collection('users').doc(userId).collection('chat_meta').get();
+            if (!chatMetaSnapshot.empty) {
+                const batch = db.batch();
+                chatMetaSnapshot.docs.forEach(doc => batch.delete(doc.ref));
+                cleanupTasks.push(batch.commit());
+            }
+            
+            // Delete from presence shards
+            for (let shard = 0; shard < 10; shard++) {
+                cleanupTasks.push(
+                    db.collection('presence_shards').doc(String(shard))
+                        .collection('users').doc(userId).delete().catch(() => {})
+                );
+            }
+            
+            // Delete legacy presence
+            cleanupTasks.push(db.collection('presence').doc(userId).delete().catch(() => {}));
+            
+            await Promise.all(cleanupTasks);
+            
+            console.log(`✅ Cleanup completed for user: ${userId}`);
+            
+            return { success: true, userId };
+            
+        } catch (error) {
+            console.error(`❌ Error handling user deletion for ${userId}:`, error);
+            return { success: false, error: error.message };
+        }
+    });
+
+/**
+ * Triggered when a worker (companion) document is deleted
+ * Creates cache invalidation event and cleans up related data
+ */
+exports.onWorkerDeleted = functions
+    .runWith({ timeoutSeconds: 120, memory: '512MB' })
+    .firestore
+    .document('workers/{workerId}')
+    .onDelete(async (snap, context) => {
+        const workerId = context.params.workerId;
+        const workerData = snap.data();
+        const managerId = workerData?.contractorId;
+        
+        console.log(`🗑️ Worker deleted: ${workerId}, Manager: ${managerId}`);
+        
+        try {
+            // Create cache invalidation event
+            const eventId = `worker_deleted_${workerId}_${Date.now()}`;
+            await db.collection('cache_invalidation_events').doc(eventId).set({
+                type: 'WORKER_DELETED',
+                userId: workerId,
+                affectedManagerId: managerId,
+                timestamp: admin.firestore.FieldValue.serverTimestamp(),
+                expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
+                action: 'CLEAR_ALL_CACHE',
+                reason: 'Companion account deleted'
+            });
+            
+            // Remove from all project members subcollections
+            if (managerId) {
+                const projectsSnapshot = await db.collection('projects')
+                    .where('contractorId', '==', managerId)
+                    .get();
+                
+                const memberCleanupTasks = projectsSnapshot.docs.map(async (projectDoc) => {
+                    const memberRef = projectDoc.ref.collection('members').doc(workerId);
+                    return memberRef.delete().catch(() => {});
+                });
+                
+                await Promise.all(memberCleanupTasks);
+                console.log(`✅ Removed ${workerId} from ${projectsSnapshot.size} projects`);
+            }
+            
+            // Clean up rate limits and presence
+            await Promise.all([
+                db.collection('rate_limits').doc(workerId).delete().catch(() => {}),
+                ...Array.from({ length: 10 }, (_, shard) =>
+                    db.collection('presence_shards').doc(String(shard))
+                        .collection('users').doc(workerId).delete().catch(() => {})
+                )
+            ]);
+            
+            // Notify manager about companion removal
+            if (managerId) {
+                const managerToken = await getFcmToken(managerId);
+                if (managerToken) {
+                    await messaging.send({
+                        token: managerToken,
+                        notification: {
+                            title: '👤 Companion Removed',
+                            body: `${workerData?.name || 'A companion'} has been removed from your team.`
+                        },
+                        data: {
+                            type: 'COMPANION_DELETED',
+                            workerId,
+                            workerName: workerData?.name || ''
+                        }
+                    }).catch(() => {});
+                }
+            }
+            
+            return { success: true, workerId };
+            
+        } catch (error) {
+            console.error(`❌ Error handling worker deletion for ${workerId}:`, error);
+            return { success: false, error: error.message };
+        }
+    });
+
+/**
+ * Triggered when a worker changes managers (contractorId updated)
+ * Creates cache invalidation event for the worker
+ */
+exports.onWorkerManagerChanged = functions
+    .runWith({ timeoutSeconds: 60, memory: '256MB' })
+    .firestore
+    .document('workers/{workerId}')
+    .onUpdate(async (change, context) => {
+        const workerId = context.params.workerId;
+        const beforeData = change.before.data();
+        const afterData = change.after.data();
+        
+        const oldManagerId = beforeData?.contractorId;
+        const newManagerId = afterData?.contractorId;
+        
+        // Only process if manager changed
+        if (oldManagerId === newManagerId) {
+            return { skipped: true, reason: 'Manager not changed' };
+        }
+        
+        console.log(`🔄 Worker ${workerId} manager changed: ${oldManagerId} → ${newManagerId}`);
+        
+        try {
+            // Create cache invalidation event
+            const eventId = `manager_changed_${workerId}_${Date.now()}`;
+            await db.collection('cache_invalidation_events').doc(eventId).set({
+                type: 'MANAGER_CHANGED',
+                userId: workerId,
+                oldManagerId: oldManagerId,
+                newManagerId: newManagerId,
+                timestamp: admin.firestore.FieldValue.serverTimestamp(),
+                expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
+                action: 'CLEAR_ALL_CACHE',
+                reason: 'Manager changed - all cache must be invalidated'
+            });
+            
+            // Remove from old manager's projects
+            if (oldManagerId) {
+                const oldProjectsSnapshot = await db.collection('projects')
+                    .where('contractorId', '==', oldManagerId)
+                    .get();
+                
+                const removalTasks = oldProjectsSnapshot.docs.map(async (projectDoc) => {
+                    // Remove from members subcollection
+                    await projectDoc.ref.collection('members').doc(workerId).delete().catch(() => {});
+                    
+                    // Remove from legacy assignedWorkerIds array
+                    await projectDoc.ref.update({
+                        assignedWorkerIds: admin.firestore.FieldValue.arrayRemove(workerId)
+                    }).catch(() => {});
+                });
+                
+                await Promise.all(removalTasks);
+                console.log(`✅ Removed ${workerId} from ${oldProjectsSnapshot.size} projects of old manager`);
+            }
+            
+            // Unsubscribe from old manager's FCM topics
+            const workerToken = await getFcmToken(workerId);
+            if (workerToken && oldManagerId) {
+                await messaging.unsubscribeFromTopic(workerToken, `global_chat_${oldManagerId}`).catch(() => {});
+                console.log(`✅ Unsubscribed ${workerId} from old manager's global chat topic`);
+            }
+            
+            // Subscribe to new manager's FCM topics
+            if (workerToken && newManagerId) {
+                await messaging.subscribeToTopic(workerToken, `global_chat_${newManagerId}`).catch(() => {});
+                console.log(`✅ Subscribed ${workerId} to new manager's global chat topic`);
+            }
+            
+            // Notify worker about the change
+            if (workerToken) {
+                await messaging.send({
+                    token: workerToken,
+                    notification: {
+                        title: '🔄 Account Updated',
+                        body: 'Your manager has changed. Please restart the app to sync.'
+                    },
+                    data: {
+                        type: 'MANAGER_CHANGED',
+                        action: 'FORCE_LOGOUT',
+                        newManagerId: newManagerId || ''
+                    }
+                }).catch(() => {});
+            }
+            
+            return { success: true, workerId, oldManagerId, newManagerId };
+            
+        } catch (error) {
+            console.error(`❌ Error handling manager change for ${workerId}:`, error);
+            return { success: false, error: error.message };
+        }
+    });
+
+/**
+ * Cleanup old cache invalidation events (scheduled function)
+ * Runs daily to remove expired events
+ */
+exports.cleanupCacheInvalidationEvents = functions
+    .runWith({ timeoutSeconds: 300, memory: '256MB' })
+    .pubsub.schedule('every 24 hours')
+    .onRun(async (context) => {
+        console.log('🧹 Starting cache invalidation events cleanup...');
+        
+        try {
+            const now = admin.firestore.Timestamp.now();
+            const expiredEvents = await db.collection('cache_invalidation_events')
+                .where('expiresAt', '<', now)
+                .limit(500)
+                .get();
+            
+            if (expiredEvents.empty) {
+                console.log('✅ No expired events to clean up');
+                return { deleted: 0 };
+            }
+            
+            const batch = db.batch();
+            expiredEvents.docs.forEach(doc => batch.delete(doc.ref));
+            await batch.commit();
+            
+            console.log(`✅ Deleted ${expiredEvents.size} expired cache invalidation events`);
+            return { deleted: expiredEvents.size };
+            
+        } catch (error) {
+            console.error('❌ Cleanup error:', error);
+            return { error: error.message };
+        }
+    });
+
+/**
+ * Cleanup old rate limit data (scheduled function)
+ * Runs hourly to remove stale rate limit entries
+ */
+exports.cleanupRateLimits = functions
+    .runWith({ timeoutSeconds: 300, memory: '256MB' })
+    .pubsub.schedule('every 1 hours')
+    .onRun(async (context) => {
+        console.log('🧹 Starting rate limits cleanup...');
+        
+        try {
+            const cutoff = Date.now() - (24 * 60 * 60 * 1000); // 24 hours ago
+            const staleEntries = await db.collection('rate_limits')
+                .where('lastMessage', '<', cutoff)
+                .limit(500)
+                .get();
+            
+            if (staleEntries.empty) {
+                console.log('✅ No stale rate limit entries to clean up');
+                return { deleted: 0 };
+            }
+            
+            const batch = db.batch();
+            staleEntries.docs.forEach(doc => batch.delete(doc.ref));
+            await batch.commit();
+            
+            console.log(`✅ Deleted ${staleEntries.size} stale rate limit entries`);
+            return { deleted: staleEntries.size };
+            
+        } catch (error) {
+            console.error('❌ Rate limit cleanup error:', error);
+            return { error: error.message };
+        }
+    });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 📊 ADMIN FUNCTIONS - Rate limit management
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Admin function to reset rate limits for a specific user
+ * Callable only by managers for their own workers
+ */
+exports.resetUserRateLimit = functions
+    .runWith({ timeoutSeconds: 10, memory: '128MB' })
+    .https.onCall(async (data, context) => {
+        if (!context.auth) {
+            throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
+        }
+        
+        const requesterId = context.auth.uid;
+        const targetUserId = data.userId;
+        
+        if (!targetUserId) {
+            throw new functions.https.HttpsError('invalid-argument', 'userId is required');
+        }
+        
+        // Verify requester is a manager
+        const managerDoc = await db.collection('managers').doc(requesterId).get();
+        if (!managerDoc.exists) {
+            throw new functions.https.HttpsError('permission-denied', 'Only managers can reset rate limits');
+        }
+        
+        // If resetting someone else's limit, verify they're the manager's worker
+        if (targetUserId !== requesterId) {
+            const workerDoc = await db.collection('workers').doc(targetUserId).get();
+            if (!workerDoc.exists || workerDoc.data().contractorId !== requesterId) {
+                throw new functions.https.HttpsError('permission-denied', 'Can only reset rate limits for your own workers');
+            }
+        }
+        
+        // Reset rate limit
+        await db.collection('rate_limits').doc(targetUserId).delete();
+        
+        console.log(`✅ Rate limit reset for ${targetUserId} by ${requesterId}`);
+        
+        return { success: true, message: 'Rate limit reset successfully' };
+    });
+
+/**
+ * Admin function to get rate limit status for a user
+ */
+exports.getUserRateLimitStatus = functions
+    .runWith({ timeoutSeconds: 10, memory: '128MB' })
+    .https.onCall(async (data, context) => {
+        if (!context.auth) {
+            throw new functions.https.HttpsError('unauthenticated', 'Must be logged in');
+        }
+        
+        const userId = data.userId || context.auth.uid;
+        const rateLimitDoc = await db.collection('rate_limits').doc(userId).get();
+        
+        if (!rateLimitDoc.exists) {
+            return {
+                minuteCount: 0,
+                hourCount: 0,
+                isInCooldown: false,
+                limits: RATE_LIMIT_CONFIG
+            };
+        }
+        
+        const data_rl = rateLimitDoc.data();
+        const now = Date.now();
+        const currentMinute = Math.floor(now / 60000);
+        const currentHour = Math.floor(now / 3600000);
+        
+        return {
+            minuteCount: (data_rl.minuteWindow === currentMinute) ? data_rl.minuteCount : 0,
+            hourCount: (data_rl.hourWindow === currentHour) ? data_rl.hourCount : 0,
+            isInCooldown: data_rl.cooldownUntil && data_rl.cooldownUntil > now,
+            cooldownRemainingMs: data_rl.cooldownUntil ? Math.max(0, data_rl.cooldownUntil - now) : 0,
+            lastMessage: data_rl.lastMessage,
+            limits: RATE_LIMIT_CONFIG
+        };
+    });
+
 console.log('🚀 Cloud Functions loaded successfully - Scalable to MILLIONS of users');
+console.log('   ✅ Server-side rate limiting enabled');
+console.log('   ✅ Cache invalidation on account changes enabled');
+console.log('   ✅ Push notifications for chat messages enabled');
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 🔔 SCALABLE NOTIFICATION QUEUE - FCM Push for Check-in/Check-out
+// ═══════════════════════════════════════════════════════════════════════════════
+// 
+// ARCHITECTURE:
+// ┌─────────────────────────────────────────────────────────────────────────────┐
+// │  manager_queues/{managerId}/pending/{notificationId}                        │
+// │                                                                              │
+// │  When notification is added:                                                 │
+// │  1. Check if manager is online (manager_presence/{managerId})               │
+// │  2. If ONLINE → Send FCM immediately + mark delivered                       │
+// │  3. If OFFLINE → Keep in pending (delivered when manager opens app)         │
+// │                                                                              │
+// │  SCALABILITY: Each manager has isolated queue - no hotspots!                │
+// └─────────────────────────────────────────────────────────────────────────────┘
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * 🔔 TRIGGER: New notification added to manager's pending queue
+ * 
+ * Path: manager_queues/{managerId}/pending/{notificationId}
+ * 
+ * This function:
+ * 1. Checks if manager is online
+ * 2. Sends FCM push notification if online
+ * 3. Moves notification to delivered collection
+ * 
+ * SCALABLE: Triggers per-manager, no cross-contamination
+ */
+exports.onNotificationQueued = functions
+    .runWith({ 
+        timeoutSeconds: 30, 
+        memory: '256MB',
+        maxInstances: 100  // Handle burst traffic
+    })
+    .firestore
+    .document('manager_queues/{managerId}/pending/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const { managerId, notificationId } = context.params;
+        const notification = snap.data();
+        
+        console.log('═══════════════════════════════════════════════════════════');
+        console.log('🔔 NEW NOTIFICATION QUEUED');
+        console.log(`   Manager: ${managerId}`);
+        console.log(`   Notification ID: ${notificationId}`);
+        console.log(`   Type: ${notification.type}`);
+        console.log(`   Worker: ${notification.workerName}`);
+        console.log('═══════════════════════════════════════════════════════════');
+        
+        try {
+            // 1. Check if manager is online
+            const presenceDoc = await db.collection('manager_presence')
+                .doc(managerId)
+                .get();
+            
+            const isOnline = presenceDoc.exists && 
+                presenceDoc.data().online === true &&
+                presenceDoc.data().lastSeen &&
+                (Date.now() - presenceDoc.data().lastSeen.toMillis() < 5 * 60 * 1000); // 5 min threshold
+            
+            console.log(`   Manager online: ${isOnline}`);
+            
+            // 2. Get manager's FCM token
+            const fcmToken = await getFcmToken(managerId);
+            
+            if (!fcmToken) {
+                console.log('   ⚠️ No FCM token for manager - notification stays in queue');
+                return { success: false, reason: 'no_fcm_token' };
+            }
+            
+            // 3. Send FCM push notification
+            const fcmPayload = {
+                token: fcmToken,
+                notification: {
+                    title: notification.title || 'New Notification',
+                    body: notification.message || ''
+                },
+                data: {
+                    type: notification.type || 'GENERAL',
+                    notificationId: notificationId,
+                    workerId: notification.workerId || '',
+                    workerName: notification.workerName || '',
+                    click_action: 'NOTIFICATION_CLICK',
+                    ...flattenPayload(notification.payload || {})
+                },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        channelId: 'attendance_alerts',
+                        priority: 'high',
+                        defaultSound: true,
+                        defaultVibrateTimings: true,
+                        icon: 'ic_notification'
+                    }
+                },
+                apns: {
+                    payload: {
+                        aps: {
+                            alert: {
+                                title: notification.title,
+                                body: notification.message
+                            },
+                            sound: 'default',
+                            badge: 1
+                        }
+                    }
+                }
+            };
+            
+            const fcmResult = await withRetry(async () => {
+                return await messaging.send(fcmPayload);
+            });
+            
+            console.log(`   ✅ FCM sent: ${fcmResult}`);
+            
+            // 4. Move to delivered collection
+            const batch = db.batch();
+            
+            // Add to delivered
+            const deliveredRef = db.collection('manager_queues')
+                .doc(managerId)
+                .collection('delivered')
+                .doc(notificationId);
+            
+            batch.set(deliveredRef, {
+                ...notification,
+                deliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+                fcmMessageId: fcmResult,
+                status: 'DELIVERED'
+            });
+            
+            // Delete from pending
+            batch.delete(snap.ref);
+            
+            // Update metadata
+            const metadataRef = db.collection('manager_queues').doc(managerId);
+            batch.set(metadataRef, {
+                lastDelivery: admin.firestore.FieldValue.serverTimestamp(),
+                pendingCount: admin.firestore.FieldValue.increment(-1)
+            }, { merge: true });
+            
+            await batch.commit();
+            
+            console.log('   ✅ Notification delivered and moved to delivered collection');
+            
+            return { success: true, fcmMessageId: fcmResult };
+            
+        } catch (error) {
+            console.error('❌ Notification delivery failed:', error);
+            
+            // Update notification with error (don't delete - will retry)
+            await snap.ref.update({
+                lastError: error.message,
+                lastAttempt: admin.firestore.FieldValue.serverTimestamp(),
+                retryCount: admin.firestore.FieldValue.increment(1)
+            });
+            
+            return { success: false, error: error.message };
+        }
+    });
+
+/**
+ * 🟢 TRIGGER: Manager comes online
+ * 
+ * Path: manager_presence/{managerId}
+ * 
+ * When manager's online status changes to true:
+ * 1. Fetch all pending notifications
+ * 2. Send batch FCM notifications
+ * 3. Move all to delivered
+ * 
+ * SCALABLE: Uses batched writes for efficiency
+ */
+exports.onManagerOnline = functions
+    .runWith({ 
+        timeoutSeconds: 60,  // Longer timeout for batch processing
+        memory: '512MB',
+        maxInstances: 50
+    })
+    .firestore
+    .document('manager_presence/{managerId}')
+    .onUpdate(async (change, context) => {
+        const { managerId } = context.params;
+        const before = change.before.data();
+        const after = change.after.data();
+        
+        // Only trigger when status changes to online
+        if (before.online === true || after.online !== true) {
+            return { triggered: false, reason: 'not_coming_online' };
+        }
+        
+        console.log('═══════════════════════════════════════════════════════════');
+        console.log('🟢 MANAGER CAME ONLINE - DELIVERING PENDING NOTIFICATIONS');
+        console.log(`   Manager: ${managerId}`);
+        console.log('═══════════════════════════════════════════════════════════');
+        
+        try {
+            // 1. Get all pending notifications
+            const pendingSnapshot = await db.collection('manager_queues')
+                .doc(managerId)
+                .collection('pending')
+                .orderBy('timestamp', 'asc')
+                .limit(100)  // Max 100 at a time
+                .get();
+            
+            if (pendingSnapshot.empty) {
+                console.log('   No pending notifications');
+                return { delivered: 0 };
+            }
+            
+            console.log(`   Found ${pendingSnapshot.size} pending notifications`);
+            
+            // 2. Get FCM token
+            const fcmToken = await getFcmToken(managerId);
+            
+            if (!fcmToken) {
+                console.log('   ⚠️ No FCM token - notifications stay in queue');
+                return { delivered: 0, reason: 'no_fcm_token' };
+            }
+            
+            // 3. Send summary notification (one notification with count)
+            const firstNotification = pendingSnapshot.docs[0].data();
+            const summaryTitle = pendingSnapshot.size === 1 
+                ? firstNotification.title 
+                : `📬 ${pendingSnapshot.size} notifications while you were away`;
+            
+            const summaryBody = pendingSnapshot.size === 1
+                ? firstNotification.message
+                : `${pendingSnapshot.docs.map(d => d.data().workerName).filter(Boolean).slice(0, 3).join(', ')}${pendingSnapshot.size > 3 ? ` and ${pendingSnapshot.size - 3} more` : ''}`;
+            
+            const fcmPayload = {
+                token: fcmToken,
+                notification: {
+                    title: summaryTitle,
+                    body: summaryBody
+                },
+                data: {
+                    type: 'BATCH_DELIVERY',
+                    count: String(pendingSnapshot.size),
+                    click_action: 'NOTIFICATION_CLICK'
+                },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        channelId: 'attendance_alerts',
+                        priority: 'high',
+                        defaultSound: true
+                    }
+                }
+            };
+            
+            const fcmResult = await messaging.send(fcmPayload);
+            console.log(`   ✅ Summary FCM sent: ${fcmResult}`);
+            
+            // 4. Move all to delivered (batched)
+            const batches = [];
+            let currentBatch = db.batch();
+            let operationCount = 0;
+            
+            for (const doc of pendingSnapshot.docs) {
+                const notificationId = doc.id;
+                const notification = doc.data();
+                
+                // Add to delivered
+                const deliveredRef = db.collection('manager_queues')
+                    .doc(managerId)
+                    .collection('delivered')
+                    .doc(notificationId);
+                
+                currentBatch.set(deliveredRef, {
+                    ...notification,
+                    deliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+                    batchDelivery: true,
+                    status: 'DELIVERED'
+                });
+                
+                // Delete from pending
+                currentBatch.delete(doc.ref);
+                
+                operationCount += 2;
+                
+                // Firestore batch limit is 500 operations
+                if (operationCount >= 450) {
+                    batches.push(currentBatch);
+                    currentBatch = db.batch();
+                    operationCount = 0;
+                }
+            }
+            
+            if (operationCount > 0) {
+                batches.push(currentBatch);
+            }
+            
+            // Commit all batches
+            await Promise.all(batches.map(batch => batch.commit()));
+            
+            // Update metadata
+            await db.collection('manager_queues').doc(managerId).set({
+                pendingCount: 0,
+                lastBatchDelivery: admin.firestore.FieldValue.serverTimestamp(),
+                lastBatchCount: pendingSnapshot.size
+            }, { merge: true });
+            
+            console.log(`   ✅ Delivered ${pendingSnapshot.size} notifications`);
+            
+            return { delivered: pendingSnapshot.size, fcmMessageId: fcmResult };
+            
+        } catch (error) {
+            console.error('❌ Batch delivery failed:', error);
+            return { error: error.message };
+        }
+    });
+
+/**
+ * Helper: Flatten nested payload object for FCM data
+ */
+function flattenPayload(payload) {
+    const flattened = {};
+    for (const [key, value] of Object.entries(payload)) {
+        if (typeof value === 'object' && value !== null) {
+            flattened[key] = JSON.stringify(value);
+        } else {
+            flattened[key] = String(value);
+        }
+    }
+    return flattened;
+}
+
+/**
+ * 🧹 SCHEDULED: Cleanup old delivered notifications
+ * 
+ * Runs daily at 3 AM to delete delivered notifications older than 7 days
+ * 
+ * SCALABILITY: Uses batched deletes, processes managers in parallel
+ */
+exports.cleanupDeliveredNotifications = functions
+    .runWith({ timeoutSeconds: 540, memory: '512MB' })
+    .pubsub.schedule('0 3 * * *')  // Daily at 3 AM
+    .timeZone('Asia/Kolkata')
+    .onRun(async (context) => {
+        console.log('🧹 Starting delivered notifications cleanup');
+        
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        
+        try {
+            // Get all manager queues
+            const managersSnapshot = await db.collection('manager_queues').get();
+            
+            let totalDeleted = 0;
+            
+            for (const managerDoc of managersSnapshot.docs) {
+                const managerId = managerDoc.id;
+                
+                // Get old delivered notifications
+                const oldNotifications = await db.collection('manager_queues')
+                    .doc(managerId)
+                    .collection('delivered')
+                    .where('deliveredAt', '<', sevenDaysAgo)
+                    .limit(500)
+                    .get();
+                
+                if (oldNotifications.empty) continue;
+                
+                const batch = db.batch();
+                oldNotifications.docs.forEach(doc => batch.delete(doc.ref));
+                await batch.commit();
+                
+                totalDeleted += oldNotifications.size;
+                console.log(`   Deleted ${oldNotifications.size} from manager ${managerId}`);
+            }
+            
+            console.log(`✅ Cleanup complete: ${totalDeleted} notifications deleted`);
+            return { deleted: totalDeleted };
+            
+        } catch (error) {
+            console.error('❌ Cleanup failed:', error);
+            return { error: error.message };
+        }
+    });
+
+/**
+ * 📊 HTTP: Get pending notification count for a manager
+ * 
+ * Used by app to show badge count
+ */
+exports.getPendingNotificationCount = functions
+    .runWith({ timeoutSeconds: 10, memory: '128MB' })
+    .https.onCall(async (data, context) => {
+        // Verify authentication
+        if (!context.auth) {
+            throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+        }
+        
+        const managerId = context.auth.uid;
+        
+        try {
+            const pendingSnapshot = await db.collection('manager_queues')
+                .doc(managerId)
+                .collection('pending')
+                .get();
+            
+            return { count: pendingSnapshot.size };
+            
+        } catch (error) {
+            console.error('Error getting pending count:', error);
+            throw new functions.https.HttpsError('internal', error.message);
+        }
+    });
+
+console.log('   ✅ Scalable Notification Queue functions loaded');
+console.log('      - onNotificationQueued: FCM on new notification');
+console.log('      - onManagerOnline: Batch deliver pending');
+console.log('      - cleanupDeliveredNotifications: Daily cleanup');
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// COMPANION LOGIN/LOGOUT NOTIFICATIONS - INSTANT FCM PUSH
+// ═══════════════════════════════════════════════════════════════════════════════
+// Triggers when companion logs in or logs out, sends instant FCM to manager
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Companion Login Notification - Instant FCM Push to Manager
+ * Triggered when companion successfully logs in after OTP verification
+ */
+exports.onCompanionLoginNotification = functions.firestore
+    .document('users/{managerId}/notifications/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const notification = snap.data();
+        const managerId = context.params.managerId;
+        
+        // Only process COMPANION_LOGIN notifications
+        const actionPayload = notification.actionPayload || {};
+        if (actionPayload.action !== 'COMPANION_LOGIN') {
+            return null;
+        }
+        
+        const companionName = notification.companionName || actionPayload.companionName || 'Companion';
+        const title = notification.title || `🟢 ${companionName} is Online`;
+        const message = notification.message || `${companionName} has logged in`;
+        
+        console.log(`🟢 [COMPANION_LOGIN] ${companionName} → Manager ${managerId}`);
+        
+        try {
+            // Get manager's FCM token
+            let fcmToken = null;
+            
+            // Try users collection
+            const userDoc = await db.collection('users').doc(managerId).get();
+            if (userDoc.exists) {
+                const userData = userDoc.data();
+                fcmToken = userData.fcmToken || userData.fcm_token;
+            }
+            
+            if (!fcmToken) {
+                console.log(`⚠️ No FCM token for manager ${managerId} - in-app notification only`);
+                return null;
+            }
+            
+            // Build FCM payload
+            const payload = {
+                token: fcmToken,
+                notification: {
+                    title: title,
+                    body: message
+                },
+                data: {
+                    type: 'COMPANION_LOGIN',
+                    companionId: actionPayload.companionId || '',
+                    companionName: companionName,
+                    loginTime: actionPayload.loginTime || String(Date.now()),
+                    click_action: 'OPEN_COMPANIONS'
+                },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        // Channel IDs defined in NotificationChannelManager.kt
+                        // companion_status = Login/Logout notifications
+                        channelId: 'companion_status',
+                        priority: 'high',
+                        defaultSound: true,
+                        defaultVibrateTimings: true
+                    }
+                },
+                apns: {
+                    payload: {
+                        aps: {
+                            sound: 'default',
+                            badge: 1
+                        }
+                    }
+                }
+            };
+            
+            const response = await messaging.send(payload);
+            console.log(`✅ COMPANION_LOGIN FCM sent to ${managerId}:`, response);
+            
+            return response;
+            
+        } catch (error) {
+            console.error('❌ Error sending COMPANION_LOGIN FCM:', error.message);
+            return null;
+        }
+    });
+
+/**
+ * Companion Logout Notification - Instant FCM Push to Manager  
+ * Triggered when companion logs out
+ */
+exports.onCompanionLogoutNotification = functions.firestore
+    .document('users/{managerId}/notifications/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const notification = snap.data();
+        const managerId = context.params.managerId;
+        
+        // Only process COMPANION_LOGOUT notifications
+        const actionPayload = notification.actionPayload || {};
+        if (actionPayload.action !== 'COMPANION_LOGOUT') {
+            return null;
+        }
+        
+        const companionName = notification.companionName || actionPayload.companionName || 'Companion';
+        const title = notification.title || `🔴 ${companionName} is Offline`;
+        const message = notification.message || `${companionName} has logged out`;
+        
+        console.log(`🔴 [COMPANION_LOGOUT] ${companionName} → Manager ${managerId}`);
+        
+        try {
+            // Get manager's FCM token
+            let fcmToken = null;
+            
+            const userDoc = await db.collection('users').doc(managerId).get();
+            if (userDoc.exists) {
+                const userData = userDoc.data();
+                fcmToken = userData.fcmToken || userData.fcm_token;
+            }
+            
+            if (!fcmToken) {
+                console.log(`⚠️ No FCM token for manager ${managerId} - in-app notification only`);
+                return null;
+            }
+            
+            // Build FCM payload
+            const payload = {
+                token: fcmToken,
+                notification: {
+                    title: title,
+                    body: message
+                },
+                data: {
+                    type: 'COMPANION_LOGOUT',
+                    companionId: actionPayload.companionId || '',
+                    companionName: companionName,
+                    logoutTime: actionPayload.logoutTime || String(Date.now()),
+                    click_action: 'OPEN_COMPANIONS'
+                },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        // Channel IDs defined in NotificationChannelManager.kt
+                        // companion_status = Login/Logout notifications
+                        channelId: 'companion_status',
+                        priority: 'high',
+                        defaultSound: true
+                    }
+                },
+                apns: {
+                    payload: {
+                        aps: {
+                            sound: 'default',
+                            badge: 1
+                        }
+                    }
+                }
+            };
+            
+            const response = await messaging.send(payload);
+            console.log(`✅ COMPANION_LOGOUT FCM sent to ${managerId}:`, response);
+            
+            return response;
+            
+        } catch (error) {
+            console.error('❌ Error sending COMPANION_LOGOUT FCM:', error.message);
+            return null;
+        }
+    });
+
+/**
+ * Companion Check-In/Check-Out Notification - Instant FCM Push to Manager
+ * Triggered when companion checks in or out for attendance
+ */
+exports.onCompanionAttendanceNotification = functions.firestore
+    .document('users/{managerId}/notifications/{notificationId}')
+    .onCreate(async (snap, context) => {
+        const notification = snap.data();
+        const managerId = context.params.managerId;
+        const notificationType = notification.type;
+        
+        // Only process CHECKIN and CHECKOUT notifications
+        if (notificationType !== 'CHECKIN' && notificationType !== 'CHECKOUT') {
+            return null;
+        }
+        
+        const companionName = notification.companionName || 'Companion';
+        const title = notification.title || (notificationType === 'CHECKIN' 
+            ? `✅ ${companionName} Checked In`
+            : `🔴 ${companionName} Checked Out`);
+        const message = notification.message || '';
+        
+        console.log(`📋 [${notificationType}] ${companionName} → Manager ${managerId}`);
+        
+        try {
+            // Get manager's FCM token
+            let fcmToken = null;
+            
+            const userDoc = await db.collection('users').doc(managerId).get();
+            if (userDoc.exists) {
+                const userData = userDoc.data();
+                fcmToken = userData.fcmToken || userData.fcm_token;
+            }
+            
+            if (!fcmToken) {
+                console.log(`⚠️ No FCM token for manager ${managerId} - in-app notification only`);
+                return null;
+            }
+            
+            // Build FCM payload with HIGH priority for instant delivery
+            const payload = {
+                token: fcmToken,
+                notification: {
+                    title: title,
+                    body: message
+                },
+                data: {
+                    type: notificationType,
+                    companionId: notification.companionId || '',
+                    companionName: companionName,
+                    projectId: notification.projectId || '',
+                    timestamp: String(Date.now()),
+                    click_action: 'OPEN_ATTENDANCE'
+                },
+                android: {
+                    priority: 'high',
+                    notification: {
+                        // Channel IDs defined in NotificationChannelManager.kt
+                        // attendance_alerts = Check-in/Check-out notifications
+                        channelId: 'attendance_alerts',
+                        priority: 'max',  // Maximum priority for attendance
+                        defaultSound: true,
+                        defaultVibrateTimings: true
+                    }
+                },
+                apns: {
+                    payload: {
+                        aps: {
+                            sound: 'default',
+                            badge: 1,
+                            'content-available': 1
+                        }
+                    }
+                }
+            };
+            
+            const response = await messaging.send(payload);
+            console.log(`✅ ${notificationType} FCM sent to ${managerId}:`, response);
+            
+            return response;
+            
+        } catch (error) {
+            console.error(`❌ Error sending ${notificationType} FCM:`, error.message);
+            return null;
+        }
+    });
+
+console.log('   ✅ Companion Status Notification functions loaded');
+console.log('      - onCompanionLoginNotification: FCM on companion login');
+console.log('      - onCompanionLogoutNotification: FCM on companion logout');
+console.log('      - onCompanionAttendanceNotification: FCM on check-in/check-out');

@@ -37,7 +37,8 @@ import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.domain.model.Worker
 import com.relo.appie.presentation.components.AppDrawer
 import com.relo.appie.presentation.components.RealtimeNotificationListener
-import com.relo.appie.presentation.components.OtpNotificationCard
+import com.relo.appie.presentation.components.OtpToastNotification
+import com.relo.appie.presentation.components.OtpRequest
 import com.relo.appie.presentation.components.StyledAppDrawer
 import com.relo.appie.presentation.theme.*
 import kotlinx.coroutines.launch
@@ -76,15 +77,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import com.relo.appie.data.local.preferences.NotificationCachePreferences
+import com.relo.appie.presentation.components.NotificationBell
+import com.relo.appie.presentation.components.NotificationBellWithCache
+import com.relo.appie.presentation.components.UnreadBadge
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import com.relo.appie.util.rememberHapticFeedback
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// 🚀 DASHBOARD SCREEN - OPTIMIZED for Butter-Smooth Performance + Haptic Feedback
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// Performance Optimizations:
+// 1. Lifecycle-aware state collection (pauses when not visible)
+// 2. Deferred loading of heavy components (voice, accounting)
+// 3. Remember callbacks to prevent recomposition
+// 4. Haptic feedback on all navigation actions
+// 5. Stable keys for LazyColumn items
+// ═══════════════════════════════════════════════════════════════════════════════════════════
 
 /**
  * Dashboard Screen with Navigation Drawer (Hamburger Menu)
- * 🚀 OPTIMIZED: Supports landscape mode with adaptive grid layout
+ * 🚀 OPTIMIZED: Supports landscape mode with adaptive grid layout + Haptic Feedback
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Suppress("UNUSED_PARAMETER")
@@ -102,6 +118,7 @@ fun DashboardScreen(
     onNavigateToWorkerSummary: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
     onNavigateToProfile: () -> Unit,
+    onNavigateToSettings: () -> Unit = {},
     onLogout: () -> Unit,
     currentTheme: ThemePreference = ThemePreference.SYSTEM,
     onThemeChange: (ThemePreference) -> Unit = {},
@@ -114,6 +131,13 @@ fun DashboardScreen(
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val companionsState by viewModel.companionsState.collectAsStateWithLifecycle()
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // CHAT UNREAD COUNTS - Real-time badge display
+    // Backend: Counts aggregated server-side, client only displays
+    // ═══════════════════════════════════════════════════════════════════════════════
+    @Suppress("UNUSED_VARIABLE") val totalChatUnread by viewModel.totalChatUnread.collectAsStateWithLifecycle()
+    @Suppress("UNUSED_VARIABLE") val projectChatsUnread by viewModel.projectChatsUnread.collectAsStateWithLifecycle()
     
     // UI Style state
     val currentUIStyle by viewModel.currentUIStyle.collectAsStateWithLifecycle()
@@ -149,11 +173,14 @@ fun DashboardScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
     // 🚀 LANDSCAPE MODE DETECTION - Adaptive layout
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    @Suppress("UNUSED_VARIABLE") // Reserved for tablet-specific layout
     val screenWidth = configuration.screenWidthDp.dp
-    val isTablet = screenWidth > 600.dp
     
     // 📋 PROJECT SELECTION DIALOG - For Expense/Income from Dashboard
     var showProjectSelectionDialog by remember { mutableStateOf(false) }
@@ -257,11 +284,102 @@ fun DashboardScreen(
             text = {
                 when (val state = projectsState) {
                     is UiState.Loading -> {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            contentAlignment = Alignment.Center
+                        // ═══════════════════════════════════════════════════════════════════
+                        // SKELETON LOADING - Shows animated placeholder cards while loading
+                        // ═══════════════════════════════════════════════════════════════════
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                            Text(
+                                "Loading projects...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.Gray
+                            )
+                            // Skeleton cards
+                            repeat(3) {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        // Skeleton circle for icon
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .background(
+                                                    Color.Gray.copy(alpha = 0.3f),
+                                                    CircleShape
+                                                )
+                                        )
+                                        // Skeleton lines for text
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.7f)
+                                                    .height(14.dp)
+                                                    .background(
+                                                        Color.Gray.copy(alpha = 0.3f),
+                                                        RoundedCornerShape(4.dp)
+                                                    )
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(0.5f)
+                                                    .height(10.dp)
+                                                    .background(
+                                                        Color.Gray.copy(alpha = 0.2f),
+                                                        RoundedCornerShape(4.dp)
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is UiState.Empty -> {
+                        // ═══════════════════════════════════════════════════════════════════
+                        // EMPTY STATE - No projects found
+                        // ═══════════════════════════════════════════════════════════════════
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                Icons.Default.FolderOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = Color.Gray
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "No active projects",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.Gray
+                            )
+                            Text(
+                                "Create a project first to add expenses/income",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Gray.copy(alpha = 0.7f),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
                         }
                     }
                     is UiState.Success<List<com.relo.appie.domain.model.Project>> -> {
@@ -378,7 +496,6 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    else -> {}
                 }
             },
             confirmButton = {
@@ -451,7 +568,10 @@ fun DashboardScreen(
                     onNavigateToProfile = onNavigateToProfile,
                     onNavigateToNotifications = onNavigateToNotifications,
                     notificationCount = notificationCount,
-                    onMenuClick = { scope.launch { drawerState.open() } }
+                    onMenuClick = { 
+                        haptic.light()  // 📳 Light haptic on menu open
+                        scope.launch { drawerState.open() } 
+                    }
                 )
                 UIStyle.NEON -> NeonDashboardScreen(
                     userProfile = userProfile,
@@ -645,6 +765,21 @@ fun DashboardScreen(
                             }
                         }
                         
+                        // 🔔 Notification Bell - Shows check-in/check-out alerts
+                        if (notificationCache != null) {
+                            NotificationBellWithCache(
+                                notificationCache = notificationCache,
+                                onClick = onNavigateToNotifications,
+                                iconTint = Color.White
+                            )
+                        } else {
+                            NotificationBell(
+                                unreadCount = notificationCount,
+                                onClick = onNavigateToNotifications,
+                                iconTint = Color.White
+                            )
+                        }
+                        
                         IconButton(onClick = { 
                             viewModel.refreshDashboard()
                             voiceViewModel.loadTodayAccounting()
@@ -664,15 +799,6 @@ fun DashboardScreen(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Chat button
-                    SmallFloatingActionButton(
-                        onClick = onNavigateToChat,
-                        containerColor = Color(0xFF25D366), // WhatsApp green
-                        contentColor = Color.White
-                    ) {
-                        Icon(Icons.Default.Chat, contentDescription = "Chat")
-                    }
-                    
                     SmallFloatingActionButton(
                         onClick = onNavigateToProjects,
                         containerColor = Lavender,
@@ -715,7 +841,14 @@ fun DashboardScreen(
             val horizontalPadding = if (isLandscape) 24.dp else 16.dp
             val itemSpacing = if (isLandscape) 12.dp else 16.dp
             
-            LazyColumn(
+            // ═══════════════════════════════════════════════════════════════════════
+            // BOX WRAPPER - Allows floating OTP notification overlay at top
+            // ═══════════════════════════════════════════════════════════════════════
+            val contractorIdForOtp = userProfile?.id ?: userProfile?.userId ?: ""
+            
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Main content - LazyColumn (rendered first, so toast appears on top)
+                LazyColumn(
                 state = scrollState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -772,11 +905,8 @@ fun DashboardScreen(
                     }
                 }
                 
-                // OTP Notification Card (Fallback - reads from otp_requests)
-                item(key = "otp_notifications", contentType = "notification") {
-                    val contractorId = userProfile?.id ?: userProfile?.userId ?: ""
-                    OtpNotificationCard(contractorId = contractorId)
-                }
+                // NOTE: OTP notifications are now shown as floating toast at top of screen
+                // See OtpToastNotification component in the Box wrapper below Scaffold
                 
                 // Today's Summary Card
                 item(key = "today_summary", contentType = "summary_card") {
@@ -864,11 +994,6 @@ fun DashboardScreen(
                                 icon = Icons.Default.LocationOn,
                                 label = "Location",
                                 onClick = onNavigateToCompanionMap
-                            )
-                            CircularIconButton(
-                                icon = Icons.Default.Chat,
-                                label = "Chat",
-                                onClick = onNavigateToChat
                             )
                         }
                     } else {
@@ -958,11 +1083,6 @@ fun DashboardScreen(
                                         onClick = onNavigateToReports
                                     )
                                     ManagementItem(
-                                        icon = Icons.Default.Chat,
-                                        label = "Chat",
-                                        onClick = onNavigateToChat
-                                    )
-                                    ManagementItem(
                                         icon = Icons.Default.LocationOn,
                                         label = "Location",
                                         onClick = onNavigateToCompanionMap
@@ -974,62 +1094,63 @@ fun DashboardScreen(
                                     )
                                 }
                             } else {
-                                // Portrait: Original 2 rows
-                                // First Row - 4 items
-                                Row(
+                                // ═══════════════════════════════════════════════════════════════════
+                                // Portrait: 3x2 Grid Layout for better alignment
+                                // Row 1: Expenses, Income, Chat (3 items)
+                                // Row 2: Location, Reminders, empty (2 items + spacer)
+                                // ═══════════════════════════════════════════════════════════════════
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
-                                    ManagementItem(
-                                        icon = Icons.Default.Receipt,
-                                        label = "Expenses",
-                                        onClick = {
-                                            projectSelectionType = "expense"
-                                            viewModel.loadProjects()
-                                            showProjectSelectionDialog = true
-                                        }
-                                    )
-                                    ManagementItem(
-                                        icon = Icons.Default.TrendingUp,
-                                        label = "Income",
-                                        onClick = {
-                                            projectSelectionType = "income"
-                                            viewModel.loadProjects()
-                                            showProjectSelectionDialog = true
-                                        }
-                                    )
-                                    ManagementItem(
-                                        icon = Icons.Default.Assessment,
-                                        label = "Reports",
-                                        onClick = onNavigateToReports
-                                    )
-                                    ManagementItem(
-                                        icon = Icons.Default.Chat,
-                                        label = "Chat",
-                                        onClick = onNavigateToChat
-                                    )
-                                }
-                                
-                                Spacer(modifier = Modifier.height(12.dp))
-                                
-                                // Second Row - Location + Reminders
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    ManagementItem(
-                                        icon = Icons.Default.LocationOn,
-                                        label = "Location",
-                                        onClick = onNavigateToCompanionMap
-                                    )
-                                    ManagementItem(
-                                        icon = Icons.Default.Alarm,
-                                        label = "Reminders",
-                                        onClick = onNavigateToReminders
-                                    )
-                                    // Empty spacers to balance the row
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    // First Row - 3 items evenly spaced
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        ManagementItem(
+                                            icon = Icons.Default.Receipt,
+                                            label = "Expenses",
+                                            onClick = {
+                                                projectSelectionType = "expense"
+                                                viewModel.loadProjects()
+                                                showProjectSelectionDialog = true
+                                            }
+                                        )
+                                        ManagementItem(
+                                            icon = Icons.Default.TrendingUp,
+                                            label = "Income",
+                                            onClick = {
+                                                projectSelectionType = "income"
+                                                viewModel.loadProjects()
+                                                showProjectSelectionDialog = true
+                                            }
+                                        )
+                                        ManagementItem(
+                                            icon = Icons.Default.Chat,
+                                            label = "Chat",
+                                            onClick = onNavigateToChat
+                                        )
+                                    }
+                                    
+                                    // Second Row - 3 items evenly spaced (Location, Reminders, Map)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        ManagementItem(
+                                            icon = Icons.Default.LocationOn,
+                                            label = "Location",
+                                            onClick = onNavigateToCompanionMap
+                                        )
+                                        ManagementItem(
+                                            icon = Icons.Default.Notifications,
+                                            label = "Reminders",
+                                            onClick = onNavigateToReminders
+                                        )
+                                        // Empty placeholder for grid alignment
+                                        Box(modifier = Modifier.size(60.dp))
+                                    }
                                 }
                             }
                         }
@@ -1040,6 +1161,40 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
+                
+                // 🔔 FLOATING OTP TOAST NOTIFICATION
+                // Rendered AFTER LazyColumn so it appears ON TOP of content
+                // Appears from top like a system notification - doesn't scroll with content
+                if (contractorIdForOtp.isNotEmpty()) {
+                    OtpToastNotification(
+                        contractorId = contractorIdForOtp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp),
+                        onAddToNotifications = { otpRequest ->
+                            // When OTP notification is dismissed without viewing,
+                            // add it to the notification center so user can see it later
+                            notificationCache?.let { cache ->
+                                scope.launch {
+                                    cache.addNotification(
+                                        NotificationCachePreferences.CachedNotification(
+                                            id = "otp_${otpRequest.phoneNumber}_${System.currentTimeMillis()}",
+                                            title = "Login Request",
+                                            message = "${otpRequest.workerName} requested login. OTP: ${otpRequest.otp}",
+                                            type = NotificationCachePreferences.NotificationType.OTP_REQUEST,
+                                            timestamp = System.currentTimeMillis(),
+                                            isRead = false
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        onOtpViewed = { _ ->
+                            // OTP was viewed - no action needed for badge
+                        }
+                    )
+                }
+            } // End of Box wrapper for OTP toast overlay
         }
     }
 }

@@ -52,12 +52,13 @@ import java.util.*
  * @param originalTimestamp Original message timestamp for display
  * @param deletedByName Name of user who deleted (for debugging, not shown in UI)
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DeletedMessageBubble(
     isOwnMessage: Boolean,
     deletedAt: Long? = null,
     originalTimestamp: Long,
-    deletedByName: String? = null,
+    deletedByName: String? = null, // Reserved for future use - show who deleted the message
     modifier: Modifier = Modifier
 ) {
     val timeFormatter = SimpleDateFormat("h:mm a", Locale.getDefault())

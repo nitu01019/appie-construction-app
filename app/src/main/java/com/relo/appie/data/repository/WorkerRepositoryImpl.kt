@@ -432,16 +432,45 @@ class WorkerRepositoryImpl @Inject constructor(
         
         try {
             // Step 1: Find worker by phone (validates companion exists)
+            // TRY MULTIPLE PHONE FORMATS to handle inconsistent storage
             android.util.Log.d("OTP_DEBUG", "🔍 Step 1: Querying workers collection...")
-            val workerSnapshot = firestore.collection(workersCollection)
-                .whereEqualTo("phone", phone)
-                .get()
-                .await()
             
-            android.util.Log.d("OTP_DEBUG", "   - Query result: ${workerSnapshot.documents.size} documents found")
+            // Prepare phone formats to try
+            val phonesToTry = mutableListOf<String>()
+            phonesToTry.add(phone) // Original input
             
-            if (workerSnapshot.isEmpty) {
-                android.util.Log.w("OTP_DEBUG", "❌ No worker found with phone: $phone")
+            // Normalize with country code
+            val normalizedPhone = com.relo.appie.data.remote.otp.OtpUtils.normalizePhoneNumber(phone)
+            phonesToTry.add(normalizedPhone)
+            
+            // Raw 10-digit format
+            val rawPhone = phone.replace(Regex("^\\+91|^91"), "").replace(Regex("[\\s-()]"), "")
+            if (rawPhone.length == 10 && rawPhone.all { it.isDigit() }) {
+                phonesToTry.add(rawPhone)
+            }
+            
+            val uniquePhones = phonesToTry.distinct()
+            android.util.Log.d("OTP_DEBUG", "   - Trying phone formats: $uniquePhones")
+            
+            var workerSnapshot: com.google.firebase.firestore.QuerySnapshot? = null
+            
+            for (phoneFormat in uniquePhones) {
+                val snapshot = firestore.collection(workersCollection)
+                    .whereEqualTo("phone", phoneFormat)
+                    .get()
+                    .await()
+                
+                if (!snapshot.isEmpty) {
+                    workerSnapshot = snapshot
+                    android.util.Log.d("OTP_DEBUG", "   ✅ Found with format: $phoneFormat")
+                    break
+                }
+            }
+            
+            android.util.Log.d("OTP_DEBUG", "   - Query result: ${workerSnapshot?.documents?.size ?: 0} documents found")
+            
+            if (workerSnapshot == null || workerSnapshot.isEmpty) {
+                android.util.Log.w("OTP_DEBUG", "❌ No worker found with phone: $phone (tried formats: $uniquePhones)")
                 emit(Resource.Success(OtpResult(
                     status = OtpStatus.INVALID_COMPANION,
                     message = "This phone number is not registered by any contractor. Please contact your contractor to add you."

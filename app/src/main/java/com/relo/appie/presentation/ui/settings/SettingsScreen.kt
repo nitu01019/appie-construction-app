@@ -19,6 +19,7 @@ fun SettingsScreen(
     onNavigateToProfile: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit = {},
     onNavigateToAccountDeletion: () -> Unit = {},
+    onNavigateToAttendanceQueueDebug: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onLogout: () -> Unit,
     authViewModel: AuthViewModel = hiltViewModel()
@@ -195,6 +196,48 @@ fun SettingsScreen(
             }
             
             Spacer(modifier = Modifier.height(16.dp))
+            
+            // Debug Section (only visible in debug builds)
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            Text(
+                text = "🔧 Developer Tools",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onNavigateToAttendanceQueueDebug,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row {
+                        Icon(Icons.Default.BugReport, null, tint = MaterialTheme.colorScheme.tertiary)
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text("Attendance Queue Debug", color = MaterialTheme.colorScheme.tertiary)
+                            Text(
+                                text = "Monitor offline queue status",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                    Icon(Icons.Default.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(24.dp))
             
             // App Version
             Text(

@@ -210,13 +210,13 @@ class NotificationCachePreferences @Inject constructor(
     }
     
     /**
-     * Clear all notifications
+     * Clear all notifications and reset counts (on logout)
      */
     suspend fun clearAll() {
         context.notificationDataStore.edit { preferences ->
-            preferences[NOTIFICATIONS_JSON] = "[]"
-            preferences[UNREAD_COUNT] = 0
+            preferences.clear()
         }
+        android.util.Log.d("NotificationCache", "🧹 Cleared ALL notification cache preferences")
     }
     
     /**

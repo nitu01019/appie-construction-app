@@ -1,14 +1,17 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
  * Attendance model as per PRD Feature 4.3: Mark Attendance
+ * @Immutable - Compose stability optimization for attendance lists
  * 
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
+@Immutable
 data class Attendance(
     val attendanceId: String = "",
     val workerId: String = "",

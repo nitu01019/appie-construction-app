@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -311,6 +312,7 @@ class CompanionViewModel @Inject constructor(
                         
                         if (snapshot != null && snapshot.exists()) {
                             val globalUnread = (snapshot.getLong("globalChatUnread") ?: 0L).toInt()
+                            @Suppress("UNCHECKED_CAST")
                             val projectUnreadMap = snapshot.get("projectChatsUnread") as? Map<String, Long> ?: emptyMap()
                             val totalProjectUnread = projectUnreadMap.values.sumOf { it.toInt() }
                             
@@ -472,6 +474,7 @@ class CompanionViewModel @Inject constructor(
      * The issue was: every profile reload was updating lastLocationUpdate,
      * which triggered Firestore listeners, causing infinite UI re-renders.
      */
+    @Suppress("UNUSED_PARAMETER")
     private fun fetchAndUploadLocationOnLogin(workerId: String, contractorId: String) {
         // ═══════════════════════════════════════════════════════════════════════════
         // GUARD: Only upload location ONCE per session
@@ -1018,29 +1021,126 @@ class CompanionViewModel @Inject constructor(
      * 
      * This ensures manager gets daily worker count BEFORE checkout completes.
      */
+    /**
+     * Flag to signal UI to skip dialogs and directly capture checkout photo
+     * Used when companion has no assigned projects
+     */
+    private val _skipDialogsAndCheckout = MutableStateFlow(false)
+    val skipDialogsAndCheckout: StateFlow<Boolean> = _skipDialogsAndCheckout.asStateFlow()
+    
+    /**
+     * Checkout flow message for UI toast notifications
+     */
+    private val _checkoutFlowMessage = MutableStateFlow<String?>(null)
+    val checkoutFlowMessage: StateFlow<String?> = _checkoutFlowMessage.asStateFlow()
+    
+    /**
+     * Clear the checkout flow message after it's been shown
+     */
+    fun clearCheckoutFlowMessage() {
+        _checkoutFlowMessage.value = null
+    }
+    
+    /**
+     * 🎯 INITIATE CHECKOUT FLOW
+     * 
+     * Flow based on assigned projects count:
+     * - Multiple projects (>1): Show project selection bottom sheet → Worker count dialog → Camera
+     * - Single project (1): Auto-select project → Show worker count dialog → Camera
+     * - No projects (0): Skip dialogs → Directly capture photo and checkout
+     * 
+     * Worker info is automatically associated with the assigned project(s).
+     */
     fun initiateCheckout() {
         android.util.Log.d("CompanionVM", "🔴 initiateCheckout() called")
         
-        val projects = preRenderedProjects.value
+        val cachedProjects = preRenderedProjects.value
         
+        // If cache has projects, use them directly
+        if (cachedProjects.isNotEmpty()) {
+            android.util.Log.d("CompanionVM", "📋 Using cached projects: ${cachedProjects.size}")
+            handleCheckoutWithProjects(cachedProjects)
+        } else {
+            // Cache is empty - fetch directly from Firestore to avoid false "no project" scenario
+            android.util.Log.d("CompanionVM", "📋 Cache empty - fetching projects from Firestore...")
+            viewModelScope.launch {
+                try {
+                    val workerId = sessionManager.getWorkerId() ?: ""
+                    val profileState = _profileState.value
+                    val contractorId = if (profileState is UiState.Success) {
+                        profileState.data?.contractorId ?: ""
+                    } else ""
+                    
+                    if (workerId.isEmpty() || contractorId.isEmpty()) {
+                        android.util.Log.w("CompanionVM", "⚠️ Missing workerId or contractorId - proceeding with no projects")
+                        handleCheckoutWithProjects(emptyList())
+                        return@launch
+                    }
+                    
+                    // Fetch projects directly from Firestore
+                    val firestore = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    val snapshot = firestore.collection("projects")
+                        .whereEqualTo("userId", contractorId)
+                        .whereArrayContains("assignedWorkerIds", workerId)
+                        .get()
+                        .await()
+                    
+                    val projects = snapshot.documents.mapNotNull { doc ->
+                        try {
+                            doc.toObject(com.relo.appie.domain.model.Project::class.java)?.copy(projectId = doc.id)
+                        } catch (e: Exception) {
+                            android.util.Log.e("CompanionVM", "Error parsing project: ${e.message}")
+                            null
+                        }
+                    }
+                    
+                    android.util.Log.d("CompanionVM", "📋 Fetched ${projects.size} projects from Firestore")
+                    handleCheckoutWithProjects(projects)
+                    
+                } catch (e: Exception) {
+                    android.util.Log.e("CompanionVM", "❌ Error fetching projects: ${e.message}")
+                    // Proceed with empty projects on error
+                    handleCheckoutWithProjects(emptyList())
+                }
+            }
+        }
+    }
+    
+    /**
+     * Handle checkout flow based on available projects
+     * - 0 projects: Skip dialogs, directly capture photo
+     * - 1 project: Auto-select, show worker count dialog
+     * - Multiple: Show project selection, then worker count dialog
+     */
+    private fun handleCheckoutWithProjects(projects: List<com.relo.appie.domain.model.Project>) {
         if (projects.size > 1) {
-            // Multiple projects - show selection first
-            android.util.Log.d("CompanionVM", "📋 Multiple projects (${projects.size}) - showing selection")
+            // Multiple projects - show selection bottom sheet first
+            android.util.Log.d("CompanionVM", "📋 Multiple projects (${projects.size}) - showing selection bottom sheet")
+            _checkoutFlowMessage.value = "You have ${projects.size} projects. Please select one."
             _showProjectSelection.value = true
         } else if (projects.size == 1) {
-            // Single project - auto-select and show worker count
+            // Single project - auto-select and show worker count dialog directly (skip bottom sheet)
             val project = projects.first()
-            android.util.Log.d("CompanionVM", "📋 Single project - auto-selecting: ${project.projectName}")
+            android.util.Log.d("CompanionVM", "📋 Single project - auto-selecting: ${project.projectName}, showing worker count dialog")
+            _checkoutFlowMessage.value = "Checking out for: ${project.projectName}"
             _selectedProjectId.value = project.projectId
             _selectedProjectName.value = project.projectName
             _showWorkerCountDialog.value = true
         } else {
-            // No projects - show worker count with empty project
-            android.util.Log.d("CompanionVM", "📋 No projects assigned - showing worker count")
+            // No projects assigned - skip all dialogs and directly capture photo/location for checkout
+            android.util.Log.d("CompanionVM", "📋 No projects assigned - skipping dialogs, directly starting checkout camera flow")
             _selectedProjectId.value = ""
-            _selectedProjectName.value = "General"
-            _showWorkerCountDialog.value = true
+            _selectedProjectName.value = ""
+            // Signal UI to skip dialogs and go directly to camera
+            _skipDialogsAndCheckout.value = true
         }
+    }
+    
+    /**
+     * Reset the skip dialogs flag after UI has handled it
+     */
+    fun resetSkipDialogsFlag() {
+        _skipDialogsAndCheckout.value = false
     }
     
     /**
@@ -1204,19 +1304,27 @@ class CompanionViewModel @Inject constructor(
                 val notificationId = "checkin_${companion.companionId}_${today}"
                 
                 val notification = hashMapOf(
-                    "type" to "CHECK_IN",
+                    "type" to "CHECKIN",  // Must match NotificationType.CHECKIN exactly - triggers Cloud Function FCM
                     "priority" to "high",
-                    "title" to "Check-In: ${companion.name}",
+                    "title" to "✅ Check-In: ${companion.name}",
                     "message" to "${companion.name} checked in at $timeString",
                     "read" to false,
                     "timestamp" to com.google.firebase.Timestamp.now(),
+                    // Top-level fields for Cloud Function FCM push
+                    "companionId" to companion.companionId,
+                    "companionName" to companion.name,
+                    "projectId" to (_selectedProjectId.value ?: ""),  // Get from selected project
                     "actionPayload" to hashMapOf(
                         "companionId" to companion.companionId,
                         "companionName" to companion.name,
                         "checkInTime" to checkInTime.toString(),
+                        "checkInTimeFormatted" to timeString,
                         "dateString" to today,
                         "latitude" to _capturedLatitude.toString(),
-                        "longitude" to _capturedLongitude.toString()
+                        "longitude" to _capturedLongitude.toString(),
+                        "address" to _capturedAddress.value,
+                        "projectId" to (_selectedProjectId.value ?: ""),
+                        "projectName" to (_selectedProjectName.value ?: "")
                     )
                 )
                 
@@ -1261,20 +1369,32 @@ class CompanionViewModel @Inject constructor(
                 val attendanceType = if (hoursWorked >= 6.0) "Full Day" else "Half Day"
                 
                 val notification = hashMapOf(
-                    "type" to "CHECK_OUT",
+                    "type" to "CHECKOUT",  // Must match NotificationType.CHECKOUT exactly - triggers Cloud Function FCM
                     "priority" to "high",
-                    "title" to "Check-Out: ${companion.name}",
-                    "message" to "${companion.name} checked out at $timeString - $attendanceType ($hoursText hrs) - Rs.${earnings.toLong()}",
+                    "title" to "🔴 Check-Out: ${companion.name}",
+                    "message" to "${companion.name} checked out at $timeString - $attendanceType ($hoursText hrs) - ₹${earnings.toLong()}",
                     "read" to false,
                     "timestamp" to com.google.firebase.Timestamp.now(),
+                    // Top-level fields for Cloud Function FCM push
+                    "companionId" to companion.companionId,
+                    "companionName" to companion.name,
+                    "projectId" to (_selectedProjectId.value ?: ""),  // Get from selected project
                     "actionPayload" to hashMapOf(
                         "companionId" to companion.companionId,
                         "companionName" to companion.name,
                         "checkOutTime" to checkOutTime.toString(),
+                        "checkOutTimeFormatted" to timeString,
                         "dateString" to today,
                         "hoursWorked" to hoursText,
                         "attendanceType" to attendanceType,
-                        "earnings" to earnings.toString()
+                        "classification" to if (hoursWorked >= 6.0) "FULL_DAY" else "HALF_DAY",
+                        "todayEarnings" to earnings.toLong().toString(),
+                        "earnings" to earnings.toString(),
+                        "latitude" to pendingCheckoutLatitude.toString(),
+                        "longitude" to pendingCheckoutLongitude.toString(),
+                        "address" to _capturedAddress.value,
+                        "projectId" to (_selectedProjectId.value ?: ""),
+                        "projectName" to (_selectedProjectName.value ?: "")
                     )
                 )
                 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +28,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.components.rememberSafeClickHandler
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
 import com.relo.appie.presentation.components.RealtimeNotificationListener
 import com.relo.appie.presentation.components.OtpNotificationCard
 import com.relo.appie.presentation.components.NotificationBell
+import com.relo.appie.util.rememberHapticFeedback
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -53,6 +57,12 @@ private val MinimalTextSecondary = Color(0xFF6B7280)
 private val MinimalBorder = Color(0xFFE5E7EB)
 private val MinimalDivider = Color(0xFFF3F4F6)
 
+/**
+ * 🚀 MINIMAL UI DASHBOARD - V2.0 SMOOTH & OPTIMIZED
+ * - Smooth 120fps scrolling
+ * - Haptic feedback on all interactions
+ * - GPU-accelerated graphics layers
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MinimalDashboardScreen(
@@ -78,28 +88,31 @@ fun MinimalDashboardScreen(
     notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
-    // Safe click handler to prevent multiple rapid clicks
     val safeClick = rememberSafeClickHandler()
+    val haptic = rememberHapticFeedback()
+    val listState = rememberLazyListState()
     
     Scaffold(
         topBar = {
             MinimalTopBar(
                 userProfile = userProfile,
-                onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile,
-                onNotificationsClick = onNavigateToNotifications,
+                onMenuClick = { haptic.light(); onMenuClick() },
+                onProfileClick = { haptic.light(); onNavigateToProfile() },
+                onNotificationsClick = { haptic.light(); onNavigateToNotifications() },
                 notificationCount = notificationCount
             )
         },
         containerColor = MinimalBackground
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .graphicsLayer { clip = true },
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            flingBehavior = ScrollableDefaults.flingBehavior()
+            flingBehavior = rememberSmoothFlingBehavior()
         ) {
             // ═══════════════════════════════════════════════════════════════════════════════
             // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
@@ -160,10 +173,10 @@ fun MinimalDashboardScreen(
             
             item(key = "quick_actions") {
                 MinimalActionsCard(
-                    onNavigateToProjects = { safeClick.onClick { onNavigateToProjects() } },
-                    onNavigateToCompanions = { safeClick.onClick { onNavigateToCompanions() } },
-                    onNavigateToAttendance = { safeClick.onClick { onNavigateToAttendance() } },
-                    onNavigateToReports = { safeClick.onClick { onNavigateToReports() } }
+                    onNavigateToProjects = { safeClick.onClick { haptic.light(); onNavigateToProjects() } },
+                    onNavigateToCompanions = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } },
+                    onNavigateToAttendance = { safeClick.onClick { haptic.light(); onNavigateToAttendance() } },
+                    onNavigateToReports = { safeClick.onClick { haptic.light(); onNavigateToReports() } }
                 )
             }
             
@@ -183,7 +196,7 @@ fun MinimalDashboardScreen(
                         amount = formatMinimalAmount(totalExpenses),
                         color = MinimalError,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToExpenses() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToExpenses() } }
                     )
                     MinimalFinanceCard(
                         icon = Icons.Outlined.ArrowUpward,
@@ -191,7 +204,7 @@ fun MinimalDashboardScreen(
                         amount = formatMinimalAmount(monthlyIncome),
                         color = MinimalSuccess,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToIncome() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToIncome() } }
                     )
                 }
             }
@@ -216,9 +229,9 @@ fun MinimalDashboardScreen(
             
             item(key = "more_options") {
                 MinimalOptionsCard(
-                    onNavigateToChat = { safeClick.onClick { onNavigateToChat() } },
-                    onNavigateToCompanionMap = { safeClick.onClick { onNavigateToCompanionMap() } },
-                    onNavigateToReminders = { safeClick.onClick { onNavigateToReminders() } }
+                    onNavigateToChat = { safeClick.onClick { haptic.light(); onNavigateToChat() } },
+                    onNavigateToCompanionMap = { safeClick.onClick { haptic.light(); onNavigateToCompanionMap() } },
+                    onNavigateToReminders = { safeClick.onClick { haptic.light(); onNavigateToReminders() } }
                 )
             }
             

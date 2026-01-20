@@ -1,5 +1,6 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -10,6 +11,7 @@ import com.google.firebase.firestore.ServerTimestamp
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
+@Immutable
 data class User(
     val userId: String = "",
     val name: String = "",
@@ -25,6 +27,7 @@ data class User(
     @ServerTimestamp val lastLogin: Timestamp? = null
 )
 
+@Immutable
 data class BankDetails(
     val accountNumber: String = "",
     val ifscCode: String = "",

@@ -23,94 +23,93 @@ import javax.inject.Singleton
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════════════
- * FIRESTORE CHAT DATA SOURCE - SCALABLE TO MILLIONS OF USERS
+ * FIRESTORE CHAT DATA SOURCE - SIMPLIFIED CONTRACTOR-CENTRIC ARCHITECTURE
  * ═══════════════════════════════════════════════════════════════════════════════════════
  * 
- * ARCHITECTURE: Designed for massive scale
+ * CORE PRINCIPLE: Each Contractor = One Document Root = Total Isolation
+ *
+ * @suppress Uses PROJECTS_COLLECTION for backward compatibility during migration
  * 
- * 1. GLOBAL CHAT - Manager broadcasts to ALL companions
- *    Path: managers/{managerId}/global_chat_messages/{messageId}
+ * NEW SIMPLIFIED STRUCTURE:
+ * ┌─────────────────────────────────────────────────────────────────────────────────────┐
+ * │  contractors/{contractorId}/                    ← ROOT CONTAINER FOR EVERYTHING     │
+ * │      ├── global_chat_messages/{messageId}       ← Global chat (broadcast to all)    │
+ * │      ├── projects/{projectId}/                  ← Projects under this contractor    │
+ * │      │       └── chat_messages/{messageId}      ← Project-specific chat             │
+ * │      ├── companions/{companionId}               ← Workers linked to this contractor │
+ * │      └── chat_meta/{metaId}                     ← Chat metadata                     │
+ * └─────────────────────────────────────────────────────────────────────────────────────┘
  * 
- * 2. PROJECT CHAT - Group chat within a project  
- *    Path: projects/{projectId}/chat_messages/{messageId}
+ * BENEFITS:
+ * ✅ New contractor = Completely fresh environment (new document, new chats)
+ * ✅ Total data isolation by contractor ID
+ * ✅ Simple security rules - just check contractorId in path
+ * ✅ No cross-contamination possible between contractors
+ * ✅ Easy to understand for backend developers
  * 
  * SCALABILITY FEATURES:
  * ┌─────────────────────────────────────────────────────────────────────────────────────┐
- * │ 1. PROJECT MEMBERS SUBCOLLECTION                                                    │
- * │    - Path: projects/{projectId}/members/{workerId}                                  │
- * │    - Replaces assignedWorkerIds array (was limited to ~40K)                         │
- * │    - Unlimited members per project                                                  │
- * │    - Enables collectionGroup queries for finding user's projects                    │
+ * │ 1. SUBCOLLECTION ARCHITECTURE                                                       │
+ * │    - All data as subcollections under contractor                                    │
+ * │    - Unlimited messages per chat                                                    │
+ * │    - Unlimited projects per contractor                                              │
  * ├─────────────────────────────────────────────────────────────────────────────────────┤
- * │ 2. BATCHED QUERIES                                                                  │
- * │    - whereIn queries batched in chunks of 10 (Firestore limit)                      │
- * │    - Parallel execution for performance                                             │
- * │    - No limit on number of projects per user                                        │
- * ├─────────────────────────────────────────────────────────────────────────────────────┤
- * │ 3. CURSOR-BASED PAGINATION                                                          │
+ * │ 2. CURSOR-BASED PAGINATION                                                          │
  * │    - Messages loaded in pages of 50                                                 │
  * │    - startAfter() for infinite scroll                                               │
  * │    - No memory issues with large chat histories                                     │
  * ├─────────────────────────────────────────────────────────────────────────────────────┤
- * │ 4. SHARDED PRESENCE                                                                 │
- * │    - Presence sharded by user ID prefix                                             │
- * │    - Prevents hot spots on single collection                                        │
- * │    - Path: presence_shards/{shard}/users/{userId}                                   │
- * ├─────────────────────────────────────────────────────────────────────────────────────┤
- * │ 5. CACHED USER ROLES                                                                │
- * │    - isManager cached in-memory per session                                         │
+ * │ 3. CACHED USER ROLES                                                                │
+ * │    - isContractor cached in-memory per session                                      │
  * │    - Reduces Firestore reads by 90%+                                                │
  * └─────────────────────────────────────────────────────────────────────────────────────┘
- * 
- * FIRESTORE STRUCTURE:
- * ├── managers/{managerId}/
- * │   ├── global_chat_meta: {lastMessage, lastMessageTime, ...}
- * │   └── global_chat_messages/{messageId}
- * │
- * ├── projects/{projectId}/
- * │   ├── chat_meta: {lastMessage, lastMessageTime, ...}
- * │   ├── chat_messages/{messageId}
- * │   └── members/{workerId}: {joinedAt, role, ...}  ← NEW: Subcollection for scale
- * │
- * ├── presence_shards/{0-9}/                         ← NEW: Sharded presence
- * │   └── users/{userId}: {online, lastSeen, typing}
- * │
- * └── users/{userId}/
- *     └── chat_meta/{chatId}: {unreadCount, lastSeen}
  * ═══════════════════════════════════════════════════════════════════════════════════════
  */
+@Suppress("DEPRECATION")
 @Singleton
 class FirestoreChatDataSource @Inject constructor(
     internal val firestore: FirebaseFirestore
 ) {
     companion object {
-        // Collection paths
+        // ═══════════════════════════════════════════════════════════════════════════
+        // SIMPLIFIED CONTRACTOR-CENTRIC PATHS
+        // All data lives under: contractors/{contractorId}/
+        // ═══════════════════════════════════════════════════════════════════════════
+        
+        // ROOT COLLECTION - Each contractor = one document = total isolation
+        private const val CONTRACTORS_COLLECTION = "contractors"
+        
+        // Subcollections under contractor
+        private const val GLOBAL_CHAT_MESSAGES = "global_chat_messages"  // contractors/{id}/global_chat_messages
+        private const val PROJECTS_SUBCOLLECTION = "projects"             // contractors/{id}/projects/{projectId}
+        private const val COMPANIONS_SUBCOLLECTION = "companions"         // contractors/{id}/companions/{companionId}
+        private const val PROJECT_CHAT_MESSAGES = "chat_messages"         // contractors/{id}/projects/{pid}/chat_messages
+        private const val PROJECT_MEMBERS = "members"                     // contractors/{id}/projects/{pid}/members
+        private const val CHAT_META = "chat_meta"                         // contractors/{id}/chat_meta
+        
+        // Legacy collections (for backward compatibility during migration)
+        @Deprecated("Use CONTRACTORS_COLLECTION")
         private const val MANAGERS_COLLECTION = "managers"
+        @Deprecated("Use CONTRACTORS_COLLECTION + PROJECTS_SUBCOLLECTION")
         private const val PROJECTS_COLLECTION = "projects"
+        
+        // User collections (still separate - user profiles are independent)
         private const val USERS_COLLECTION = "users"
         private const val WORKERS_COLLECTION = "workers"
-        
-        // Subcollection names
-        private const val GLOBAL_CHAT_MESSAGES = "global_chat_messages"
-        private const val PROJECT_CHAT_MESSAGES = "chat_messages"
-        private const val PROJECT_MEMBERS = "members"  // NEW: Members subcollection
-        private const val CHAT_META = "chat_meta"
         
         // Document names
         private const val GLOBAL_CHAT_META_DOC = "global_chat_meta"
         private const val PROJECT_CHAT_META_DOC = "chat_meta"
         
-        // Sharded presence
+        // Pagination
+        private const val DEFAULT_PAGE_SIZE = 50L
+        private const val WHEREIN_BATCH_SIZE = 10
+        
+        // Presence (still sharded for scale)
         private const val PRESENCE_SHARDS = "presence_shards"
         private const val PRESENCE_USERS = "users"
         private const val NUM_PRESENCE_SHARDS = 10
-        
-        // Pagination
-        private const val DEFAULT_PAGE_SIZE = 50L  // Long for Firestore limit()
-        private const val WHEREIN_BATCH_SIZE = 10  // Firestore limit
-        
-        // Legacy - kept for backward compatibility
-        private const val PRESENCE_COLLECTION = "presence"
+        private const val PRESENCE_COLLECTION = "presence"  // Legacy
     }
     
     // ═══════════════════════════════════════════════════════════════════════════════
@@ -131,15 +130,38 @@ class FirestoreChatDataSource @Inject constructor(
      * Returns last 50 messages with real-time updates.
      * For older messages, use loadMoreGlobalMessages().
      */
-    fun observeGlobalMessages(managerId: String): Flow<List<Message>> = callbackFlow {
-        val messagesRef = firestore
-            .collection(MANAGERS_COLLECTION)
-            .document(managerId)
+    /**
+     * Observe global messages with optional join date filter
+     * 
+     * NEW PATH: contractors/{contractorId}/global_chat_messages
+     * 
+     * @param contractorId Contractor's ID (owner of global chat)
+     * @param afterTimestamp Only show messages after this timestamp (for companions)
+     *                       Pass 0 or null for contractors to see all messages
+     */
+    fun observeGlobalMessages(
+        contractorId: String,
+        afterTimestamp: Long? = null
+    ): Flow<List<Message>> = callbackFlow {
+        android.util.Log.d("ChatDataSource", "observeGlobalMessages: contractorId=$contractorId, afterTimestamp=$afterTimestamp")
+        
+        // NEW SIMPLIFIED PATH: contractors/{contractorId}/global_chat_messages
+        var query = firestore
+            .collection(CONTRACTORS_COLLECTION)
+            .document(contractorId)
             .collection(GLOBAL_CHAT_MESSAGES)
             .orderBy("timestamp", Query.Direction.ASCENDING)
-            .limitToLast(DEFAULT_PAGE_SIZE)
         
-        val listener = messagesRef.addSnapshotListener { snapshot, error ->
+        // Apply join date filter for companions (they only see messages after they joined)
+        if (afterTimestamp != null && afterTimestamp > 0) {
+            query = query.whereGreaterThanOrEqualTo("timestamp", 
+                com.google.firebase.Timestamp(afterTimestamp / 1000, 0))
+            android.util.Log.d("ChatDataSource", "   Filtering messages after: ${java.util.Date(afterTimestamp)}")
+        }
+        
+        query = query.limitToLast(DEFAULT_PAGE_SIZE)
+        
+        val listener = query.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 android.util.Log.e("ChatDataSource", "Global messages error: ${error.message}")
                 trySend(emptyList())
@@ -150,29 +172,35 @@ class FirestoreChatDataSource @Inject constructor(
                 doc.toMessage()
             } ?: emptyList()
             
+            android.util.Log.d("ChatDataSource", "   Received ${messages.size} global messages")
             trySend(messages)
         }
         
-        awaitClose { listener.remove() }
+        awaitClose { 
+            android.util.Log.d("ChatDataSource", "observeGlobalMessages listener removed")
+            listener.remove() 
+        }
     }
     
     /**
      * Load older global messages (CURSOR-BASED PAGINATION)
      * 
-     * @param managerId The manager's ID
+     * NEW PATH: contractors/{contractorId}/global_chat_messages
+     * 
+     * @param contractorId The contractor's ID
      * @param beforeTimestamp Load messages before this timestamp
      * @param pageSize Number of messages to load (default 50)
      * @return List of older messages
      */
     suspend fun loadMoreGlobalMessages(
-        managerId: String,
+        contractorId: String,
         beforeTimestamp: Long,
         pageSize: Long = DEFAULT_PAGE_SIZE
     ): List<Message> {
         return try {
             val snapshot = firestore
-                .collection(MANAGERS_COLLECTION)
-                .document(managerId)
+                .collection(CONTRACTORS_COLLECTION)
+                .document(contractorId)
                 .collection(GLOBAL_CHAT_MESSAGES)
                 .orderBy("timestamp", Query.Direction.DESCENDING)
                 .whereLessThan("timestamp", com.google.firebase.Timestamp(beforeTimestamp / 1000, 0))
@@ -191,10 +219,11 @@ class FirestoreChatDataSource @Inject constructor(
 
     /**
      * Send message to global chat
-     * Path: managers/{managerId}/global_chat_messages/{messageId}
+     * 
+     * NEW PATH: contractors/{contractorId}/global_chat_messages/{messageId}
      */
     suspend fun sendGlobalMessage(
-        managerId: String,
+        contractorId: String,
         senderId: String,
         senderName: String,
         senderPhoto: String?,
@@ -203,8 +232,8 @@ class FirestoreChatDataSource @Inject constructor(
     ): Result<String> {
         return try {
             val messageId = firestore.collection("_").document().id // Generate unique ID
-            val managerRef = firestore.collection(MANAGERS_COLLECTION).document(managerId)
-            val messageRef = managerRef.collection(GLOBAL_CHAT_MESSAGES).document(messageId)
+            val contractorRef = firestore.collection(CONTRACTORS_COLLECTION).document(contractorId)
+            val messageRef = contractorRef.collection(GLOBAL_CHAT_MESSAGES).document(messageId)
             
             val messageData = mapOf(
                 "messageId" to messageId,
@@ -228,7 +257,7 @@ class FirestoreChatDataSource @Inject constructor(
                 "lastMessageSenderId" to senderId,
                 "lastMessageSenderName" to senderName
             )
-            managerRef.set(mapOf(GLOBAL_CHAT_META_DOC to metaData), SetOptions.merge()).await()
+            contractorRef.set(mapOf(GLOBAL_CHAT_META_DOC to metaData), SetOptions.merge()).await()
             
             Result.success(messageId)
         } catch (e: Exception) {
@@ -240,19 +269,24 @@ class FirestoreChatDataSource @Inject constructor(
     /**
      * Get global chat metadata (last message, unread count)
      */
+    /**
+     * Observe global chat metadata (REAL-TIME)
+     * 
+     * NEW PATH: contractors/{contractorId}/
+     */
     @Suppress("UNUSED_PARAMETER")
-    fun observeGlobalChatMeta(managerId: String, userId: String): Flow<ChatFolder> = callbackFlow {
-        val managerRef = firestore.collection(MANAGERS_COLLECTION).document(managerId)
+    fun observeGlobalChatMeta(contractorId: String, userId: String): Flow<ChatFolder> = callbackFlow {
+        val contractorRef = firestore.collection(CONTRACTORS_COLLECTION).document(contractorId)
         
-        val listener = managerRef.addSnapshotListener { snapshot, error ->
+        val listener = contractorRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
-                trySend(createDefaultGlobalFolder(managerId))
+                trySend(createDefaultGlobalFolder(contractorId))
                 return@addSnapshotListener
             }
             
             val meta = snapshot?.get(GLOBAL_CHAT_META_DOC) as? Map<*, *>
             val folder = ChatFolder(
-                id = "global_$managerId",
+                id = "global_$contractorId",
                 type = ChatFolderType.GLOBAL,
                 name = "Global Chat",
                 lastMessage = (meta?.get("lastMessage") as? String) ?: "",
@@ -260,7 +294,7 @@ class FirestoreChatDataSource @Inject constructor(
                 lastMessageSenderId = (meta?.get("lastMessageSenderId") as? String) ?: "",
                 lastMessageSenderName = (meta?.get("lastMessageSenderName") as? String) ?: "",
                 unreadCount = 0, // Will be fetched from user's chat_meta
-                managerId = managerId,
+                managerId = contractorId, // Using managerId field for backwards compatibility
                 isActive = true
             )
             
@@ -270,11 +304,11 @@ class FirestoreChatDataSource @Inject constructor(
         awaitClose { listener.remove() }
     }
 
-    private fun createDefaultGlobalFolder(managerId: String) = ChatFolder(
-        id = "global_$managerId",
+    private fun createDefaultGlobalFolder(contractorId: String) = ChatFolder(
+        id = "global_$contractorId",
         type = ChatFolderType.GLOBAL,
         name = "Global Chat",
-        managerId = managerId,
+        managerId = contractorId, // Using managerId field for backwards compatibility
         isActive = true
     )
 
@@ -558,6 +592,60 @@ class FirestoreChatDataSource @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("ChatDataSource", "Get manager projects error: ${e.message}")
             emptyList()
+        }
+    }
+    
+    /**
+     * Get companion count for a contractor
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════
+     * ⚠️  CRITICAL: Used to gate Global Chat functionality
+     * ═══════════════════════════════════════════════════════════════════════════
+     * 
+     * Global chat should NOT exist if companionCount == 0
+     * This prevents orphan messages that could leak to other contractors.
+     * 
+     * Checks both:
+     * 1. workers collection (primary)
+     * 2. contractors/{id}/companions subcollection (future-proof)
+     * 
+     * @param contractorId The contractor's ID
+     * @return Number of companions linked to this contractor
+     */
+    suspend fun getCompanionCount(contractorId: String): Int {
+        return try {
+            var count = 0
+            
+            // Strategy 1: Check workers collection (primary source)
+            val workersSnapshot = firestore.collection(WORKERS_COLLECTION)
+                .whereEqualTo("contractorId", contractorId)
+                .get()
+                .await()
+            count += workersSnapshot.size()
+            
+            // Strategy 2: Check contractors/{id}/companions subcollection (if exists)
+            try {
+                val companionsSnapshot = firestore
+                    .collection(CONTRACTORS_COLLECTION)
+                    .document(contractorId)
+                    .collection(COMPANIONS_SUBCOLLECTION)
+                    .get()
+                    .await()
+                
+                // Only add if different from workers (avoid double counting)
+                val subcollectionIds = companionsSnapshot.documents.map { it.id }.toSet()
+                val workerIds = workersSnapshot.documents.map { it.id }.toSet()
+                val uniqueFromSubcollection = subcollectionIds - workerIds
+                count += uniqueFromSubcollection.size
+            } catch (e: Exception) {
+                // Subcollection may not exist, ignore
+            }
+            
+            android.util.Log.d("ChatDataSource", "getCompanionCount: contractorId=$contractorId, count=$count")
+            count
+        } catch (e: Exception) {
+            android.util.Log.e("ChatDataSource", "getCompanionCount error: ${e.message}")
+            0
         }
     }
     
@@ -1273,8 +1361,9 @@ class FirestoreChatDataSource @Inject constructor(
     ): Result<String> {
         return try {
             val messageId = firestore.collection("_").document().id
-            val managerRef = firestore.collection(MANAGERS_COLLECTION).document(managerId)
-            val messageRef = managerRef.collection(GLOBAL_CHAT_MESSAGES).document(messageId)
+            // NEW PATH: contractors/{contractorId}/global_chat_messages
+            val contractorRef = firestore.collection(CONTRACTORS_COLLECTION).document(managerId)
+            val messageRef = contractorRef.collection(GLOBAL_CHAT_MESSAGES).document(messageId)
             
             android.util.Log.d("ChatDataSource", "📤 Sending media to global chat: type=$type, url=$mediaUrl")
             
@@ -1318,7 +1407,7 @@ class FirestoreChatDataSource @Inject constructor(
                 "lastMessageSenderId" to senderId,
                 "lastMessageSenderName" to senderName
             )
-            managerRef.set(mapOf(GLOBAL_CHAT_META_DOC to metaData), SetOptions.merge()).await()
+            contractorRef.set(mapOf(GLOBAL_CHAT_META_DOC to metaData), SetOptions.merge()).await()
             
             android.util.Log.d("ChatDataSource", "✅ Media message sent: $messageId")
             Result.success(messageId)

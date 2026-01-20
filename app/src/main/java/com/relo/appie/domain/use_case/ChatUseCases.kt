@@ -14,18 +14,6 @@ import java.io.File
  */
 
 /**
- * Send text message to Global Chat
- */
-class SendTextMessageUseCase(
-    private val repository: ChatRepository
-) {
-    suspend operator fun invoke(text: String): Result<String> {
-        if (text.isBlank()) return Result.failure(IllegalArgumentException("Message cannot be empty"))
-        return repository.sendGlobalMessage(text)
-    }
-}
-
-/**
  * Send text message to Project Chat
  */
 class SendProjectMessageUseCase(
@@ -35,28 +23,6 @@ class SendProjectMessageUseCase(
         if (text.isBlank()) return Result.failure(IllegalArgumentException("Message cannot be empty"))
         if (projectId.isBlank()) return Result.failure(IllegalArgumentException("Project ID required"))
         return repository.sendProjectMessage(projectId, text)
-    }
-}
-
-/**
- * Send voice note to Global Chat
- */
-class SendVoiceNoteUseCase(
-    private val repository: ChatRepository
-) {
-    suspend operator fun invoke(
-        audioFile: File, 
-        durationSec: Int, 
-        waveform: List<Int>
-    ): Result<String> {
-        if (!audioFile.exists()) return Result.failure(IllegalArgumentException("File not found"))
-        
-        return repository.sendGlobalMedia(
-            file = audioFile,
-            type = MessageType.AUDIO,
-            durationSec = durationSec,
-            waveform = waveform
-        )
     }
 }
 

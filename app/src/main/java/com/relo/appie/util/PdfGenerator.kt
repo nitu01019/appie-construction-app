@@ -420,56 +420,75 @@ object PdfGenerator {
             
             if (incomes.isEmpty()) {
                 canvas.drawText("No cash received yet", MARGIN, currentY, grayTextPaint)
-                currentY += 20
+                currentY += 25
             } else {
-                // Table header
-                canvas.drawRect(MARGIN, currentY - 2, PAGE_WIDTH - MARGIN, currentY + 12, grayBgPaint)
-                canvas.drawText("S.No", MARGIN + 5, currentY + 9, boldTextPaint)
-                canvas.drawText("Date", MARGIN + 40, currentY + 9, boldTextPaint)
-                canvas.drawText("Source", MARGIN + 120, currentY + 9, boldTextPaint)
-                canvas.drawText("Received From", MARGIN + 200, currentY + 9, boldTextPaint)
-                canvas.drawText("Amount", PAGE_WIDTH - MARGIN - 60, currentY + 9, boldTextPaint)
-                currentY += 16
+                // Table header - cleaner layout with proper spacing
+                canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 18, grayBgPaint)
+                currentY += 14
+                canvas.drawText("No.", MARGIN + 5, currentY, boldTextPaint)
+                canvas.drawText("Date", MARGIN + 30, currentY, boldTextPaint)
+                canvas.drawText("Day", MARGIN + 100, currentY, boldTextPaint)
+                canvas.drawText("Time", MARGIN + 140, currentY, boldTextPaint)
+                canvas.drawText("Source", MARGIN + 210, currentY, boldTextPaint)
+                canvas.drawText("From", MARGIN + 280, currentY, boldTextPaint)
+                canvas.drawText("Amount", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
+                currentY += 12
+                canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, thickLinePaint)
+                currentY += 18
+                
+                val timeFormat = SimpleDateFormat("hh:mm a", Locale.ENGLISH)
                 
                 var serialNo = 1
                 for ((_, dateIncomes) in incomesByDate) {
                     for (income in dateIncomes) {
-                        // Check for page overflow
-                        if (currentY > PAGE_HEIGHT - 60) {
+                        // Check for page overflow - need space for row + line
+                        if (currentY > PAGE_HEIGHT - 80) {
                             document.finishPage(page)
                             pageNumber++
                             pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
                             page = document.startPage(pageInfo)
                             canvas = page.canvas
-                            currentY = MARGIN
+                            currentY = MARGIN + 20
+                            
+                            // Redraw header on new page
+                            canvas.drawText("CASH RECEIVED (continued)", MARGIN, currentY, sectionHeaderPaint)
+                            currentY += 20
                         }
                         
-                        // Format date
-                        val incomeDate = income.date?.let { Date(it.seconds * 1000) }?.let { dateFormat.format(it) } ?: "-"
+                        // Format date, day and time
+                        val incomeDateTime = income.date?.let { Date(it.seconds * 1000) }
+                        val incomeDateStr = incomeDateTime?.let { dateFormat.format(it) } ?: "-"
+                        val incomeDayStr = incomeDateTime?.let { dayFormat.format(it) } ?: "-"
+                        val incomeTimeStr = incomeDateTime?.let { timeFormat.format(it).uppercase() } ?: "-"
                         
-                        canvas.drawText("$serialNo.", MARGIN + 5, currentY, textPaint)
-                        canvas.drawText(incomeDate, MARGIN + 40, currentY, textPaint)
+                        canvas.drawText("$serialNo", MARGIN + 5, currentY, textPaint)
+                        canvas.drawText(incomeDateStr, MARGIN + 30, currentY, textPaint)
+                        canvas.drawText(incomeDayStr, MARGIN + 100, currentY, textPaint)
+                        canvas.drawText(incomeTimeStr, MARGIN + 140, currentY, smallTextPaint)
                         val sourceText = when (income.source.name) {
                             "PROJECT_PAYMENT" -> "Payment"
                             "ADVANCE_PAYMENT" -> "Advance"
                             "LOAN_RECEIVED" -> "Loan"
                             else -> "Other"
                         }
-                        canvas.drawText(sourceText, MARGIN + 120, currentY, textPaint)
-                        canvas.drawText(income.clientName.take(20), MARGIN + 200, currentY, textPaint)
-                        canvas.drawText("₹${formatAmountFull(income.amount)}", PAGE_WIDTH - MARGIN - 60, currentY, textPaint)
-                        currentY += 13
+                        canvas.drawText(sourceText, MARGIN + 210, currentY, textPaint)
+                        canvas.drawText(income.clientName.take(10), MARGIN + 280, currentY, textPaint)
+                        canvas.drawText("₹${formatAmountFull(income.amount)}", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
                         
+                        currentY += 18
                         canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, linePaint)
-                        currentY += 4
+                        currentY += 6
                         serialNo++
                     }
                 }
                 
-                // Total row
-                canvas.drawText("TOTAL", MARGIN + 200, currentY + 2, boldTextPaint)
-                canvas.drawText("₹${formatAmountFull(totalIncome)}", PAGE_WIDTH - MARGIN - 60, currentY + 2, boldTextPaint)
-                currentY += 18
+                // Total row with proper spacing
+                currentY += 8
+                canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, thickLinePaint)
+                currentY += 15
+                canvas.drawText("TOTAL", MARGIN + 280, currentY, boldTextPaint)
+                canvas.drawText("₹${formatAmountFull(totalIncome)}", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
+                currentY += 25
             }
             
             // ═══════════════════════════════════════════════════════════════
@@ -497,50 +516,73 @@ object PdfGenerator {
             
             if (expenses.isEmpty()) {
                 canvas.drawText("No expenses recorded yet", MARGIN, currentY, grayTextPaint)
-                currentY += 20
+                currentY += 25
             } else {
-                // Table header
-                canvas.drawRect(MARGIN, currentY - 2, PAGE_WIDTH - MARGIN, currentY + 12, grayBgPaint)
-                canvas.drawText("S.No", MARGIN + 5, currentY + 9, boldTextPaint)
-                canvas.drawText("Date", MARGIN + 40, currentY + 9, boldTextPaint)
-                canvas.drawText("Category", MARGIN + 120, currentY + 9, boldTextPaint)
-                canvas.drawText("Description", MARGIN + 220, currentY + 9, boldTextPaint)
-                canvas.drawText("Amount", PAGE_WIDTH - MARGIN - 60, currentY + 9, boldTextPaint)
-                currentY += 16
+                // Table header - cleaner layout with proper spacing
+                canvas.drawRect(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY + 18, grayBgPaint)
+                currentY += 14
+                canvas.drawText("No.", MARGIN + 5, currentY, boldTextPaint)
+                canvas.drawText("Date", MARGIN + 30, currentY, boldTextPaint)
+                canvas.drawText("Day", MARGIN + 100, currentY, boldTextPaint)
+                canvas.drawText("Time", MARGIN + 140, currentY, boldTextPaint)
+                canvas.drawText("Category", MARGIN + 210, currentY, boldTextPaint)
+                canvas.drawText("Details", MARGIN + 300, currentY, boldTextPaint)
+                canvas.drawText("Amount", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
+                currentY += 12
+                canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, thickLinePaint)
+                currentY += 18
+                
+                val expTimeFormat = SimpleDateFormat("hh:mm a", Locale.ENGLISH)
                 
                 var serialNo = 1
                 for ((_, dateExpenses) in expensesByDate) {
                     for (expense in dateExpenses) {
-                        // Check for page overflow
-                        if (currentY > PAGE_HEIGHT - 60) {
+                        // Check for page overflow - need space for row + line
+                        if (currentY > PAGE_HEIGHT - 80) {
                             document.finishPage(page)
                             pageNumber++
                             pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
                             page = document.startPage(pageInfo)
                             canvas = page.canvas
-                            currentY = MARGIN
+                            currentY = MARGIN + 20
+                            
+                            // Redraw header on new page
+                            canvas.drawText("EXPENSES (continued)", MARGIN, currentY, sectionHeaderPaint)
+                            currentY += 20
                         }
                         
-                        // Format date
-                        val expenseDate = expense.date?.let { Date(it.seconds * 1000) }?.let { dateFormat.format(it) } ?: "-"
+                        // Format date, day and time
+                        val expenseDateTime = expense.date?.let { Date(it.seconds * 1000) }
+                        val expenseDateStr = expenseDateTime?.let { dateFormat.format(it) } ?: "-"
+                        val expenseDayStr = expenseDateTime?.let { dayFormat.format(it) } ?: "-"
+                        val expenseTimeStr = expenseDateTime?.let { expTimeFormat.format(it).uppercase() } ?: "-"
                         
-                        canvas.drawText("$serialNo.", MARGIN + 5, currentY, textPaint)
-                        canvas.drawText(expenseDate, MARGIN + 40, currentY, textPaint)
-                        canvas.drawText(expense.category.name.replace("_", " ").take(15), MARGIN + 120, currentY, textPaint)
-                        canvas.drawText(expense.description.take(25), MARGIN + 220, currentY, textPaint)
-                        canvas.drawText("₹${formatAmountFull(expense.amount)}", PAGE_WIDTH - MARGIN - 60, currentY, textPaint)
-                        currentY += 13
+                        // Format category nicely
+                        val categoryText = expense.category.name.replace("_", " ").lowercase()
+                            .replaceFirstChar { it.uppercase() }.take(10)
                         
+                        canvas.drawText("$serialNo", MARGIN + 5, currentY, textPaint)
+                        canvas.drawText(expenseDateStr, MARGIN + 30, currentY, textPaint)
+                        canvas.drawText(expenseDayStr, MARGIN + 100, currentY, textPaint)
+                        canvas.drawText(expenseTimeStr, MARGIN + 140, currentY, smallTextPaint)
+                        canvas.drawText(categoryText, MARGIN + 210, currentY, textPaint)
+                        canvas.drawText(expense.description.take(12), MARGIN + 300, currentY, textPaint)
+                        canvas.drawText("₹${formatAmountFull(expense.amount)}", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
+                        
+                        currentY += 18
                         canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, linePaint)
-                        currentY += 4
+                        currentY += 6
                         serialNo++
                     }
                 }
                 
-                // Total row
-                canvas.drawText("TOTAL", MARGIN + 220, currentY + 2, boldTextPaint)
-                canvas.drawText("₹${formatAmountFull(totalExpenses)}", PAGE_WIDTH - MARGIN - 60, currentY + 2, boldTextPaint)
-                currentY += 20
+                // Total row with proper spacing
+                currentY += 8
+                canvas.drawLine(MARGIN, currentY, PAGE_WIDTH - MARGIN, currentY, thickLinePaint)
+                currentY += 15
+                canvas.drawText("TOTAL", MARGIN + 300, currentY, boldTextPaint)
+                canvas.drawText("₹${formatAmountFull(totalExpenses)}", PAGE_WIDTH - MARGIN - 5, currentY, amountPaint)
+                currentY += 25
             }
             
             // ═══════════════════════════════════════════════════════════════

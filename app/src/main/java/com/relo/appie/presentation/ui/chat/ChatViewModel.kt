@@ -12,17 +12,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ChatViewModel - DEPRECATED: Use GlobalChatViewModel or ProjectChatViewModel
+ * ChatViewModel - DEPRECATED: Use ProjectChatViewModel instead
  * 
- * This ViewModel is kept for backward compatibility but redirects to Global Chat.
- * 1:1 private chats are no longer supported - use Global or Project chats instead.
+ * This ViewModel is kept for backward compatibility.
+ * Global chat has been removed - use Project chats instead.
  */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
@@ -32,16 +32,15 @@ class ChatViewModel @Inject constructor(
     savedStateHandle: androidx.lifecycle.SavedStateHandle
 ) : ViewModel() {
 
-    private val companionName: String = savedStateHandle["companionName"] ?: "Global Chat"
+    private val companionName: String = savedStateHandle["companionName"] ?: "Chat"
 
     private val _messageInput = MutableStateFlow("")
     val messageInput = _messageInput.asStateFlow()
 
     private val _otherUserPresence = MutableStateFlow(PresenceState(online = false, typing = false))
 
-    // Redirect to global messages
-    private val _messages = repository.observeGlobalMessages()
-        .catch { emit(emptyList()) }
+    // Empty messages - global chat removed
+    private val _messages = flowOf(emptyList<Message>())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val currentUserId: String
@@ -62,16 +61,8 @@ class ChatViewModel @Inject constructor(
     private val typingDebounceMs = 2000L
 
     init {
-        // Note: ChatViewModel is DEPRECATED - use GlobalChatViewModel instead
-        // Using a generic chatId for backward compatibility
-        presenceService.enterChat("global_chat_legacy")
-        markMessagesAsRead()
-    }
-
-    private fun markMessagesAsRead() {
-        viewModelScope.launch {
-            repository.markGlobalMessagesAsRead()
-        }
+        // Note: ChatViewModel is DEPRECATED - use ProjectChatViewModel instead
+        presenceService.enterChat("chat_legacy")
     }
 
     fun onMessageChange(text: String) {
@@ -91,17 +82,8 @@ class ChatViewModel @Inject constructor(
     }
 
     fun onSendMessage() {
-        val text = _messageInput.value
-        if (text.isBlank()) return
-
-        viewModelScope.launch {
-            presenceService.stopTyping()
-            typingJob?.cancel()
-            
-            // Send to global chat
-            repository.sendGlobalMessage(text)
-            _messageInput.value = ""
-        }
+        // Global chat removed - no-op
+        // Use ProjectChatViewModel for sending messages
     }
 
     override fun onCleared() {
@@ -113,7 +95,7 @@ class ChatViewModel @Inject constructor(
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val inputText: String = "",
-    val chatName: String = "Global Chat",
+    val chatName: String = "Chat",
     val isOnline: Boolean = false,
     val isTyping: Boolean = false,
     val currentUserId: String = ""

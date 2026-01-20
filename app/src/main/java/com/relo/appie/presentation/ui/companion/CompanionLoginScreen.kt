@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,17 +26,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.relo.appie.domain.model.UiState
-import com.relo.appie.domain.repository.OtpStatus
 
 /**
- * Companion Login Screen
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * COMPANION LOGIN SCREEN - FIRESTORE-ONLY OTP FLOW
+ * ═══════════════════════════════════════════════════════════════════════════════
  * 
- * OTP Flow (Contractor-Controlled):
- * 1. Companion enters their phone number
- * 2. System finds the contractor who added this companion
- * 3. OTP is sent to the CONTRACTOR (not companion)
- * 4. Contractor gives OTP to companion
- * 5. Companion enters OTP and logs in
+ * FLOW:
+ * 1. Companion enters phone number
+ * 2. Clicks "Get OTP" → OTP appears on Manager's app screen
+ * 3. Manager tells OTP verbally to Companion
+ * 4. Companion enters OTP → Verified → Login
+ * 
+ * NO SMS, NO Firebase Phone Auth - Simple and fast!
+ * 
+ * ═══════════════════════════════════════════════════════════════════════════════
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,17 +49,16 @@ fun CompanionLoginScreen(
     onLoginSuccess: () -> Unit,
     viewModel: CompanionAuthViewModel = hiltViewModel()
 ) {
-    val otpSendState by viewModel.otpSendState.collectAsStateWithLifecycle()
+    // UI States
+    val otpState by viewModel.otpState.collectAsStateWithLifecycle()
     val loginState by viewModel.loginState.collectAsStateWithLifecycle()
     
     var phoneNumber by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
-    var isOtpSent by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-    var isSuccess by remember { mutableStateOf(false) }
     var countdown by remember { mutableStateOf(0) }
+    var managerName by remember { mutableStateOf<String?>(null) }
     
-    // Countdown timer for resend
+    // Countdown timer for OTP expiry
     LaunchedEffect(countdown) {
         if (countdown > 0) {
             kotlinx.coroutines.delay(1000)
@@ -62,39 +66,36 @@ fun CompanionLoginScreen(
         }
     }
     
-    // Handle OTP send state
-    LaunchedEffect(otpSendState) {
-        when (otpSendState) {
-            is UiState.Success -> {
-                val result = (otpSendState as UiState.Success).data
-                statusMessage = result.message
-                isSuccess = result.status == OtpStatus.OTP_SENT
-                if (isSuccess) {
-                    isOtpSent = true
-                    countdown = 60
-                }
+    // Handle OTP state changes
+    LaunchedEffect(otpState) {
+        when (val state = otpState) {
+            is CompanionOtpUiState.OtpSent -> {
+                managerName = state.managerName
+                countdown = state.expiresInSeconds
             }
-            is UiState.Error -> {
-                statusMessage = (otpSendState as UiState.Error).message
-                isSuccess = false
+            is CompanionOtpUiState.Success -> {
+                onLoginSuccess()
+            }
+            is CompanionOtpUiState.Expired -> {
+                countdown = 0
             }
             else -> {}
         }
     }
     
-    // Handle login state
+    // Handle login success
     LaunchedEffect(loginState) {
-        when (loginState) {
-            is UiState.Success -> {
-                onLoginSuccess()
-            }
-            is UiState.Error -> {
-                statusMessage = (loginState as UiState.Error).message
-                isSuccess = false
-            }
-            else -> {}
+        if (loginState is UiState.Success) {
+            onLoginSuccess()
         }
     }
+    
+    // Determine current screen
+    val showOtpInput = otpState is CompanionOtpUiState.OtpSent ||
+                       otpState is CompanionOtpUiState.Verifying ||
+                       otpState is CompanionOtpUiState.WrongOtp ||
+                       otpState is CompanionOtpUiState.Expired ||
+                       otpState is CompanionOtpUiState.MaxAttempts
     
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background
@@ -128,7 +129,14 @@ fun CompanionLoginScreen(
                 // Back Button
                 Row(modifier = Modifier.fillMaxWidth()) {
                     IconButton(
-                        onClick = onNavigateBack,
+                        onClick = {
+                            if (showOtpInput) {
+                                viewModel.goBackToPhoneEntry()
+                                otp = ""
+                            } else {
+                                onNavigateBack()
+                            }
+                        },
                         colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
                     ) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -166,208 +174,284 @@ fun CompanionLoginScreen(
                             .padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (!isOtpSent) {
-                            // Stage 1: Enter Phone Number
-                            Text(
-                                text = "Enter Your Phone Number",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            
-                            // Info card about OTP flow
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color(0xFFE3F2FD)
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = Color(0xFF1565C0),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = "OTP will be sent to your contractor for verification",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF1565C0)
-                                    )
-                                }
-                            }
-                            
-                            OutlinedTextField(
-                                value = phoneNumber,
-                                onValueChange = { 
+                        if (!showOtpInput) {
+                            // ═══════════════════════════════════════════════════════════
+                            // STAGE 1: ENTER PHONE NUMBER
+                            // ═══════════════════════════════════════════════════════════
+                            PhoneInputSection(
+                                phoneNumber = phoneNumber,
+                                onPhoneChange = { 
                                     if (it.length <= 10) phoneNumber = it.filter { char -> char.isDigit() } 
                                 },
-                                label = { Text("Phone Number") },
-                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                                prefix = { Text("+91 ") },
-                                modifier = Modifier.fillMaxWidth(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp)
+                                isLoading = otpState is CompanionOtpUiState.Loading,
+                                errorMessage = (otpState as? CompanionOtpUiState.Error)?.message,
+                                onRequestOtp = {
+                                    viewModel.requestOtp(phoneNumber)
+                                }
                             )
-                            
-                            // Status message
-                            statusMessage?.let { message ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Error,
-                                        contentDescription = null,
-                                        tint = if (isSuccess) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = message,
-                                        color = if (isSuccess) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                            
-                            Button(
-                                onClick = { 
-                                    statusMessage = null
-                                    viewModel.sendOtp(phoneNumber)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = phoneNumber.length == 10 && otpSendState !is UiState.Loading,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E))
-                            ) {
-                                if (otpSendState is UiState.Loading) {
-                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                                } else {
-                                    Text("Request OTP", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
                         } else {
-                            // Stage 2: Enter OTP
-                            Text(
-                                text = "Enter OTP",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            
-                            // Success info
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color(0xFFE8F5E9)
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = Color(0xFF2E7D32),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = statusMessage ?: "OTP sent to your contractor",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF2E7D32)
-                                    )
-                                }
-                            }
-                            
-                            OutlinedTextField(
-                                value = otp,
-                                onValueChange = { 
-                                    if (it.length <= 6) otp = it.filter { char -> char.isDigit() } 
+                            // ═══════════════════════════════════════════════════════════
+                            // STAGE 2: ENTER OTP
+                            // ═══════════════════════════════════════════════════════════
+                            OtpInputSection(
+                                otp = otp,
+                                onOtpChange = { 
+                                    if (it.length <= 6) otp = it.filter { char -> char.isDigit() }
                                 },
-                                label = { Text("6-Digit OTP") },
-                                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                                modifier = Modifier.fillMaxWidth(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            
-                            // Countdown timer
-                            if (countdown > 0) {
-                                Text(
-                                    text = "Resend OTP in ${countdown}s",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            
-                            // Error message
-                            if (loginState is UiState.Error) {
-                                Text(
-                                    text = (loginState as UiState.Error).message,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            
-                            Button(
-                                onClick = { 
-                                    viewModel.verifyOtp(phoneNumber, otp)
+                                managerName = managerName,
+                                countdown = countdown,
+                                isVerifying = otpState is CompanionOtpUiState.Verifying,
+                                errorMessage = when (val state = otpState) {
+                                    is CompanionOtpUiState.WrongOtp -> state.message
+                                    is CompanionOtpUiState.Expired -> state.message
+                                    is CompanionOtpUiState.MaxAttempts -> state.message
+                                    is CompanionOtpUiState.Error -> state.message
+                                    else -> null
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                enabled = otp.length == 6 && loginState !is UiState.Loading,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E))
-                            ) {
-                                if (loginState is UiState.Loading) {
-                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                                } else {
-                                    Text("Verify & Login", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            
-                            // Resend OTP
-                            TextButton(
-                                onClick = { 
-                                    if (countdown == 0) {
-                                        statusMessage = null
-                                        viewModel.sendOtp(phoneNumber)
-                                    }
+                                onVerifyOtp = {
+                                    viewModel.verifyOtp(otp)
                                 },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                                enabled = countdown == 0 && otpSendState !is UiState.Loading
-                            ) {
-                                Text(if (countdown > 0) "Resend OTP in ${countdown}s" else "Resend OTP")
-                            }
-                            
-                            TextButton(
-                                onClick = { 
-                                    isOtpSent = false 
+                                onResendOtp = {
                                     otp = ""
-                                    statusMessage = null
-                                    viewModel.resetState()
-                                },
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            ) {
-                                Text("Change Phone Number")
-                            }
+                                    viewModel.requestOtp(phoneNumber)
+                                }
+                            )
                         }
                     }
                 }
                 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.weight(1f))
+                
+                // Help text
+                Text(
+                    text = "Ask your manager for the OTP code",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
             }
+        }
+    }
+}
+
+/**
+ * Phone Input Section - Stage 1
+ */
+@Composable
+private fun PhoneInputSection(
+    phoneNumber: String,
+    onPhoneChange: (String) -> Unit,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRequestOtp: () -> Unit
+) {
+    Text(
+        text = "Enter Your Phone Number",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+    
+    // Info card
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Default.Info,
+                contentDescription = null,
+                tint = Color(0xFF1565C0),
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "OTP will appear on your manager's phone. Ask them for the code.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF1565C0)
+            )
+        }
+    }
+    
+    OutlinedTextField(
+        value = phoneNumber,
+        onValueChange = onPhoneChange,
+        label = { Text("Phone Number") },
+        leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+        prefix = { Text("+91 ") },
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        isError = errorMessage != null
+    )
+    
+    // Error message
+    errorMessage?.let { message ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Default.Error,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+    
+    Button(
+        onClick = onRequestOtp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = RoundedCornerShape(12.dp),
+        enabled = phoneNumber.length == 10 && !isLoading,
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E))
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+        } else {
+            Text("Get OTP", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * OTP Input Section - Stage 2
+ */
+@Composable
+private fun OtpInputSection(
+    otp: String,
+    onOtpChange: (String) -> Unit,
+    managerName: String?,
+    countdown: Int,
+    isVerifying: Boolean,
+    errorMessage: String?,
+    onVerifyOtp: () -> Unit,
+    onResendOtp: () -> Unit
+) {
+    Text(
+        text = "Enter OTP",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+    
+    // Success info
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF2E7D32),
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "OTP sent to ${managerName ?: "your manager"}'s app",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF2E7D32),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            
+            // Countdown timer
+            if (countdown > 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = Color(0xFF1565C0),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Expires in ${countdown / 60}:${(countdown % 60).toString().padStart(2, '0')}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF1565C0)
+                    )
+                }
+            }
+        }
+    }
+    
+    OutlinedTextField(
+        value = otp,
+        onValueChange = onOtpChange,
+        label = { Text("6-Digit OTP") },
+        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        isError = errorMessage != null
+    )
+    
+    // Error message
+    errorMessage?.let { message ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Default.Error,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+    
+    Button(
+        onClick = onVerifyOtp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = RoundedCornerShape(12.dp),
+        enabled = otp.length == 6 && !isVerifying && countdown > 0,
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A237E))
+    ) {
+        if (isVerifying) {
+            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+        } else {
+            Text("Verify & Login", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    
+    // Resend button
+    if (countdown == 0) {
+        OutlinedButton(
+            onClick = onResendOtp,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("Request New OTP")
         }
     }
 }

@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -234,14 +236,15 @@ private fun ColorCircle(
             )
             .shadow(if (isSelected) 4.dp else 1.dp, CircleShape)
             .background(color, CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = colorName },
         contentAlignment = Alignment.Center
     ) {
         // Checkmark for selected
         if (isSelected) {
             Icon(
                 Icons.Default.Check,
-                contentDescription = "Selected",
+                contentDescription = "Selected $colorName",
                 tint = if (isColorDark(color)) Color.White else Color.Black,
                 modifier = Modifier.size(20.dp)
             )

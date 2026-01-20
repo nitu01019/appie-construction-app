@@ -619,4 +619,14 @@ class ChatThemePreferences @Inject constructor(
             preferences.remove(chatThemeKey)
         }
     }
+    
+    /**
+     * Clear ALL chat theme preferences (on logout)
+     */
+    suspend fun clearAll() {
+        context.chatThemeDataStore.edit { preferences ->
+            preferences.clear()
+        }
+        android.util.Log.d("ChatThemePrefs", "🧹 Cleared ALL chat theme preferences")
+    }
 }

@@ -21,6 +21,36 @@ sealed class Screen(val route: String) {
     object ProfileCheck : Screen("profile_check/{role}") {
         fun createRoute(role: String) = "profile_check/$role"
     }
+    
+    /**
+     * Profile Completion Screen - BLOCKING mandatory field collection
+     * 
+     * STRICT RULES:
+     * - Email login: name + phone MANDATORY
+     * - Phone login: name MANDATORY, email OPTIONAL
+     * - NO bypass - blocks until complete
+     * - Persists across app restarts
+     * 
+     * Args:
+     * - loginMethod: "email" or "phone"
+     * - name: existing name (may be blank)
+     * - email: existing email (may be blank)
+     * - phone: existing phone (may be blank)
+     */
+    object ProfileCompletion : Screen("profile_completion/{loginMethod}/{name}/{email}/{phone}") {
+        fun createRoute(
+            loginMethod: String,
+            name: String = "",
+            email: String = "",
+            phone: String = ""
+        ): String {
+            val encodedName = java.net.URLEncoder.encode(name.ifBlank { "_" }, "UTF-8")
+            val encodedEmail = java.net.URLEncoder.encode(email.ifBlank { "_" }, "UTF-8")
+            val encodedPhone = java.net.URLEncoder.encode(phone.ifBlank { "_" }, "UTF-8")
+            return "profile_completion/$loginMethod/$encodedName/$encodedEmail/$encodedPhone"
+        }
+    }
+    
     object UserTypeSelection : Screen("user_type_selection")
     
     // Companion Auth
@@ -125,14 +155,9 @@ sealed class Screen(val route: String) {
         fun createRoute(chatId: String, companionName: String, userRole: String) = "chat/$chatId/$companionName/$userRole"
     }
     
-    // Global Chat (All companions broadcast)
-    object GlobalChat : Screen("global_chat")
-    
     // Companion Chat List (WhatsApp-style list)
     object CompanionChatList : Screen("companion_chat_list")
-    
-    // Companion Global Chat (Companion's view of global chat)
-    object CompanionGlobalChat : Screen("companion_global_chat")
+    object CompanionNotifications : Screen("companion_notifications") // Companion notification center
     
     // Project-Specific Chat
     object ProjectChat : Screen("project_chat/{projectId}/{projectName}/{companionId}/{companionName}") {
@@ -267,5 +292,12 @@ sealed class Screen(val route: String) {
     
     /** All Projects Worker Summary - Dashboard-level view of all worker counts */
     object AllWorkerSummary : Screen("all_worker_summary")
+    
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // DEBUG SCREENS - Development & Testing Tools
+    // ═══════════════════════════════════════════════════════════════════════════════
+    
+    /** Attendance Queue Debug - Monitor and manage the offline attendance queue */
+    object AttendanceQueueDebug : Screen("attendance_queue_debug")
 }
 

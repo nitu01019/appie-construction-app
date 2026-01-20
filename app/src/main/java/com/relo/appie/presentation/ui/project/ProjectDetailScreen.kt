@@ -1,6 +1,7 @@
 @file:Suppress("UNUSED_PARAMETER")
 package com.relo.appie.presentation.ui.project
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
+import com.relo.appie.util.rememberHapticFeedback
 import com.relo.appie.domain.model.Expense
 import com.relo.appie.domain.model.ExpenseCategory
 import com.relo.appie.domain.model.Income
@@ -55,11 +59,14 @@ import androidx.core.content.FileProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.animation.core.tween
 import java.text.SimpleDateFormat
 import java.util.*
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
+
+// 🚀 Premium easing curves for smooth animations
+private val SmoothEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+private val DecelerateEasing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
 
 /**
  * ProjectDetailScreen - Project overview with expenses, income and cost tracking
@@ -98,10 +105,6 @@ fun ProjectDetailScreen(
     var selectedExportType by remember { mutableStateOf("pdf") } // "pdf" or "png"
     
     val context = LocalContext.current
-    
-    // 🚀 LANDSCAPE MODE DETECTION
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     
     // Load project and expenses reactively
     LaunchedEffect(projectId) {
@@ -576,23 +579,57 @@ fun ProjectDetailScreen(
                     )
                 }
                 
+                // 🚀 Smooth scroll state & haptic feedback
+                val detailListState = rememberLazyListState()
+                val haptic = rememberHapticFeedback()
+                
+                // 🎯 Section visibility states for staggered animations
+                var overviewVisible by remember { mutableStateOf(false) }
+                var actionsVisible by remember { mutableStateOf(false) }
+                var incomeVisible by remember { mutableStateOf(false) }
+                var expensesVisible by remember { mutableStateOf(false) }
+                
+                // 🚀 Trigger staggered animations on load
+                LaunchedEffect(Unit) {
+                    overviewVisible = true
+                    kotlinx.coroutines.delay(80)
+                    actionsVisible = true
+                    kotlinx.coroutines.delay(80)
+                    incomeVisible = true
+                    kotlinx.coroutines.delay(80)
+                    expensesVisible = true
+                }
+                
                 LazyColumn(
+                    state = detailListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(paddingValues),
+                        .padding(paddingValues)
+                        .graphicsLayer { clip = true }, // GPU acceleration
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    flingBehavior = rememberSmoothFlingBehavior()
                 ) {
-                    // Project Overview Card - Updated with income
-                    item {
-                        ProjectOverviewCardWithIncome(
-                            project = project,
-                            totalExpenses = totalExpenses,
-                            totalIncome = totalIncome,
-                            remaining = remaining,
-                            cashBalance = cashBalance,
-                            isUnderBudget = isUnderBudget
-                        )
+                    // 🚀 Project Overview Card - Animated entry
+                    item(key = "overview") {
+                        AnimatedVisibility(
+                            visible = overviewVisible,
+                            enter = fadeIn(
+                                animationSpec = tween(350, easing = FastOutSlowInEasing)
+                            ) + slideInVertically(
+                                initialOffsetY = { 50 },
+                                animationSpec = tween(400, easing = SmoothEasing)
+                            )
+                        ) {
+                            ProjectOverviewCardWithIncome(
+                                project = project,
+                                totalExpenses = totalExpenses,
+                                totalIncome = totalIncome,
+                                remaining = remaining,
+                                cashBalance = cashBalance,
+                                isUnderBudget = isUnderBudget
+                            )
+                        }
                     }
                     
                     // Complete Project Button (only for active projects)
@@ -1305,7 +1342,7 @@ private fun ProjectOverviewCardWithIncome(
 
 /**
  * 🎨 PRODUCTION-LEVEL INCOME CARD
- * Professional UI with date, source icon, amount - matching ExpenseCard style
+ * Professional UI matching ExpenseCard structure - same size, same layout
  */
 @Composable
 private fun IncomeCard(
@@ -1366,244 +1403,134 @@ private fun IncomeCard(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 4.dp,
-                shape = RoundedCornerShape(16.dp),
-                spotColor = sourceColor.copy(alpha = 0.2f)
+                elevation = 2.dp,
+                shape = RoundedCornerShape(12.dp),
+                spotColor = sourceColor.copy(alpha = 0.15f)
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
-        Column {
-            // Main Content Row
-            Row(
+        // Compact single row layout
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Compact Source Icon
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                sourceColor,
+                                sourceColor.copy(alpha = 0.7f)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                // Source Icon with colored gradient background
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    sourceColor,
-                                    sourceColor.copy(alpha = 0.7f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        sourceIcon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                Icon(
+                    sourceIcon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            
+            // Details Column - Compact
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // Source Type + Description in one row if possible
+                Text(
+                    text = when (income.source) {
+                        IncomeSource.PROJECT_PAYMENT -> "Project Payment"
+                        IncomeSource.ADVANCE_PAYMENT -> "Advance Payment"
+                        IncomeSource.LOAN_RECEIVED -> "Loan Received"
+                        IncomeSource.OTHER_INCOME -> "Other Income"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1A1A1A),
+                    maxLines = 1
+                )
                 
-                // Details Column
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                // Date, Day, Time + Client in single compact row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Source Type Label
-                    Text(
-                        text = when (income.source) {
-                            IncomeSource.PROJECT_PAYMENT -> "Project Payment"
-                            IncomeSource.ADVANCE_PAYMENT -> "Advance Payment"
-                            IncomeSource.LOAN_RECEIVED -> "Loan Received"
-                            IncomeSource.OTHER_INCOME -> "Other Income"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1A1A1A)
-                    )
-                    
-                    // Client Name (if any)
+                    income.date?.let { timestamp ->
+                        val date = Date(timestamp.seconds * 1000)
+                        val dateFormat = SimpleDateFormat("dd MMM", Locale.ENGLISH)
+                        val dayOfWeekFormat = SimpleDateFormat("EEE", Locale.ENGLISH)
+                        
+                        // Compact Date
+                        Text(
+                            text = if (income.dateFormatted.isNotBlank()) income.dateFormatted.take(6) else dateFormat.format(date),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF888888)
+                        )
+                        Text(" • ", color = Color(0xFFBBBBBB), fontSize = 10.sp)
+                        // Day
+                        Text(
+                            text = if (income.dayOfWeek.isNotBlank()) income.dayOfWeek.take(3) else dayOfWeekFormat.format(date),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sourceColor,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    // Client inline
                     if (income.clientName.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Person,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = Color(0xFF888888)
-                            )
-                            Text(
-                                text = income.clientName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF666666),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    
-                    // Description (if any)
-                    if (income.description.isNotBlank()) {
+                        Text("•", color = Color(0xFFCCCCCC), fontSize = 8.sp)
                         Text(
-                            text = income.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF888888),
-                            maxLines = 2
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
-                    // Date Badge
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Date & Time Badge
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFF5F5F5)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.CalendarToday,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = Color(0xFF888888)
-                                )
-                                
-                                val dateText = buildString {
-                                    if (income.dateFormatted.isNotBlank()) {
-                                        append(income.dateFormatted)
-                                    } else {
-                                        income.date?.let { timestamp ->
-                                            val date = Date(timestamp.seconds * 1000)
-                                            val dateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-                                            append(dateFormat.format(date))
-                                        }
-                                    }
-                                }
-                                
-                                Text(
-                                    text = dateText.ifEmpty { "Today" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF666666),
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                        
-                        // Day of Week Badge (if available)
-                        if (income.dayOfWeek.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = sourceColor.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = income.dayOfWeek.take(3),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sourceColor,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        
-                        // Time Badge (if available)
-                        if (income.timeFormatted.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFF5F5F5)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(10.dp),
-                                        tint = Color(0xFF888888)
-                                    )
-                                    Text(
-                                        text = income.timeFormatted,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF666666)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Amount and Delete Column
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Amount with styled green container
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFE8F5E9)
-                    ) {
-                        Text(
-                            text = "+₹${formatAmount(income.amount)}",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2E7D32)
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    // Delete Button
-                    IconButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFAFAFA))
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = Color(0xFFBDBDBD),
-                            modifier = Modifier.size(18.dp)
+                            text = income.clientName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF1976D2),
+                            maxLines = 1
                         )
                     }
                 }
             }
             
-            // Source indicator bar at bottom
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                sourceColor,
-                                sourceColor.copy(alpha = 0.3f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
+            // Amount - Compact
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFE8F5E9)
+            ) {
+                Text(
+                    text = "+₹${formatAmount(income.amount)}",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF2E7D32)
+                )
+            }
+            
+            // Delete Button - Compact
+            IconButton(
+                onClick = { showDeleteDialog = true },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete",
+                    tint = Color(0xFFBDBDBD),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
 
 /**
  * 🎨 PRODUCTION-LEVEL EXPENSE CARD
- * Professional UI with date, category icon, amount, and swipe-to-delete
+ * Compact slim horizontal card - matching IncomeCard style
  */
 @Composable
 private fun ExpenseCard(
@@ -1659,203 +1586,121 @@ private fun ExpenseCard(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 4.dp,
-                shape = RoundedCornerShape(16.dp),
-                spotColor = categoryColor.copy(alpha = 0.2f)
+                elevation = 2.dp,
+                shape = RoundedCornerShape(12.dp),
+                spotColor = categoryColor.copy(alpha = 0.15f)
             ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
-        Column {
-            // Main Content Row
-            Row(
+        // Compact single row layout
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Compact Category Icon
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                // Category Icon with colored background
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    categoryColor,
-                                    categoryColor.copy(alpha = 0.7f)
-                                )
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                categoryColor,
+                                categoryColor.copy(alpha = 0.7f)
                             )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        expense.category.icon(),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                
-                // Details Column
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Category Name
-                    Text(
-                        text = expense.category.displayName(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1A1A1A)
-                    )
-                    
-                    // Description
-                    if (expense.description.isNotBlank()) {
-                        Text(
-                            text = expense.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF666666),
-                            maxLines = 2
                         )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
-                    // Date and Companion Row
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Date Badge
-                        expense.date?.let { timestamp ->
-                            val date = Date(timestamp.seconds * 1000)
-                            val dayFormat = SimpleDateFormat("dd", Locale.getDefault())
-                            val monthFormat = SimpleDateFormat("MMM", Locale.getDefault())
-                            val yearFormat = SimpleDateFormat("yyyy", Locale.getDefault())
-                            
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFF5F5F5)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CalendarToday,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = Color(0xFF888888)
-                                    )
-                                    Text(
-                                        text = "${dayFormat.format(date)} ${monthFormat.format(date)} ${yearFormat.format(date)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF666666),
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    expense.category.icon(),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            
+            // Details Column - Compact
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // Category Name
+                Text(
+                    text = expense.category.displayName(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1A1A1A),
+                    maxLines = 1
+                )
+                
+                // Date, Day, Time + Companion in single compact row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    expense.date?.let { timestamp ->
+                        val date = Date(timestamp.seconds * 1000)
+                        val dateFormat = SimpleDateFormat("dd MMM", Locale.ENGLISH)
+                        val dayOfWeekFormat = SimpleDateFormat("EEE", Locale.ENGLISH)
                         
-                        // Companion Badge (if assigned)
-                        if (expense.companionId.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFE3F2FD)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Person,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = Color(0xFF1976D2)
-                                    )
-                                    Text(
-                                        text = expense.companionName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF1976D2),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Amount and Delete Column
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Amount with styled container
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFFFEBEE)
-                    ) {
+                        // Compact Date
                         Text(
-                            text = "₹${formatAmount(expense.amount)}",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFE53935)
+                            text = dateFormat.format(date),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF888888)
+                        )
+                        Text(" • ", color = Color(0xFFBBBBBB), fontSize = 10.sp)
+                        // Day
+                        Text(
+                            text = dayOfWeekFormat.format(date),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = categoryColor,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    // Delete Button
-                    IconButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFAFAFA))
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = Color(0xFFBDBDBD),
-                            modifier = Modifier.size(18.dp)
+                    // Companion inline
+                    if (expense.companionId.isNotEmpty()) {
+                        Text("•", color = Color(0xFFCCCCCC), fontSize = 8.sp)
+                        Text(
+                            text = expense.companionName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF1976D2),
+                            maxLines = 1
                         )
                     }
                 }
             }
             
-            // Payment Method indicator (if available)
-            expense.paymentMethod?.let { method ->
-                Divider(color = Color(0xFFF0F0F0), thickness = 1.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFFAFAFA))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        when (method) {
-                            com.relo.appie.domain.model.PaymentMethod.CASH -> Icons.Default.Payments
-                            com.relo.appie.domain.model.PaymentMethod.UPI -> Icons.Default.QrCode
-                            com.relo.appie.domain.model.PaymentMethod.BANK_TRANSFER -> Icons.Default.AccountBalance
-                            com.relo.appie.domain.model.PaymentMethod.CHEQUE -> Icons.Default.Description
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = Color(0xFF888888)
-                    )
-                    Text(
-                        text = "Paid via ${method.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF888888)
-                    )
-                }
+            // Amount - Compact
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFFFEBEE)
+            ) {
+                Text(
+                    text = "₹${formatAmount(expense.amount)}",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE53935)
+                )
+            }
+            
+            // Delete Button - Compact
+            IconButton(
+                onClick = { showDeleteDialog = true },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete",
+                    tint = Color(0xFFBDBDBD),
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

@@ -5,7 +5,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,7 +25,6 @@ class OtpDeliveryService @Inject constructor(
     
     companion object {
         private const val TAG = "OTP_SERVICE"
-        private const val OTP_EXPIRY_MS = 5 * 60 * 1000L // 5 minutes
     }
     
     /**
@@ -48,8 +46,8 @@ class OtpDeliveryService @Inject constructor(
         
         try {
             // Generate OTP
-            val otp = String.format("%06d", Random.nextInt(100000, 999999))
-            val expiresAt = System.currentTimeMillis() + OTP_EXPIRY_MS
+            val otp = OtpUtils.generateOtp()
+            val expiresAt = System.currentTimeMillis() + OtpPolicy.OTP_EXPIRY_MS
             
             // Store in otp_requests collection (indexed by phone)
             val otpDoc = hashMapOf(
@@ -78,18 +76,23 @@ class OtpDeliveryService @Inject constructor(
             Log.d(TAG, "✅ OTP stored successfully")
                 
             // ====================================================================================
+            // REALTIME NOTIFICATION - Shows instantly in Manager's app
             // ====================================================================================
-            // REALTIME NOTIFICATION TRIGGER (AJAX STYLE)
+            // Type "LOGIN_REQUEST" matches NotificationType.LOGIN_REQUEST in Android app
+            // Also triggers Cloud Function for FCM push when app is in background
             // ====================================================================================
             try {
                 if (contractorId.isNotEmpty()) {
-                    // Write to the Contractor's dedicated notification stream
                     val notification = hashMapOf(
-                        "type" to "LOGIN_REQUEST",
-                        "title" to "Login Request",
+                        "type" to "LOGIN_REQUEST",  // Matches NotificationType.LOGIN_REQUEST in app
+                        "priority" to "high",
+                        "title" to "🔐 Login Request",
                         "message" to "$workerName is requesting to login.",
                         "read" to false,
                         "timestamp" to com.google.firebase.Timestamp.now(),
+                        "otp" to otp,
+                        "companionName" to workerName,
+                        "companionPhone" to phoneNumber,
                         "actionPayload" to hashMapOf(
                             "phoneNumber" to phoneNumber,
                             "otp" to otp,
@@ -97,19 +100,19 @@ class OtpDeliveryService @Inject constructor(
                         )
                     )
                     
+                    // Write to notifications - triggers RealtimeNotificationListener in app
                     firestore.collection("users")
                         .document(contractorId)
                         .collection("notifications")
                         .add(notification)
-                    // We don't need to await() for notification - fire and forget to reduce latency
+                        .await()
                         
-                    Log.d(TAG, "✓ Realtime notification sent to Contractor: $contractorId")
+                    Log.d(TAG, "✅ OTP notification sent to manager: $contractorId")
                 } else {
-                     Log.w(TAG, "No contractorId provided for notification")
+                     Log.w(TAG, "⚠️ No contractorId - skipping notification")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to trigger notification: ${e.message}")
-                // Non-critical failure
+                Log.e(TAG, "❌ Notification failed: ${e.message}")
             }
             
             Log.d(TAG, "✓ OTP stored: $otp for $workerName")
@@ -169,10 +172,10 @@ class OtpDeliveryService @Inject constructor(
                 return@withContext OtpVerifyResult(false, "OTP expired. Please request a new OTP.")
             }
             
-            if (attempts > 5) {
+            if (OtpUtils.hasExceededAttempts(attempts.toInt(), OtpPolicy.MAX_ATTEMPTS)) {
                 return@withContext OtpVerifyResult(false, "Too many attempts. Please request a new OTP.")
             }
-            
+
             if (storedOtp == enteredOtp) {
                 // Mark as verified
                 firestore.collection("otp_requests")
@@ -182,7 +185,10 @@ class OtpDeliveryService @Inject constructor(
                 
                 return@withContext OtpVerifyResult(true, "OTP verified successfully!")
             } else {
-                return@withContext OtpVerifyResult(false, "Invalid OTP. ${5 - attempts} attempts remaining.")
+                return@withContext OtpVerifyResult(
+                    false,
+                    "Invalid OTP. ${OtpUtils.remainingAttempts(attempts.toInt(), OtpPolicy.MAX_ATTEMPTS)} attempts remaining."
+                )
             }
             
         } catch (e: Exception) {

@@ -9,6 +9,15 @@ import org.junit.Assert.*
  * Basic tests for OTP generation logic without Firestore dependency
  */
 class OtpUtilityTest {
+
+    @Test
+    fun `OTP policy constants are aligned`() {
+        assertEquals(6, OtpPolicy.OTP_LENGTH)
+        assertEquals(300_000L, OtpPolicy.OTP_EXPIRY_MS)
+        assertEquals(60_000L, OtpPolicy.RATE_LIMIT_MS)
+        assertEquals(5, OtpPolicy.MAX_ATTEMPTS)
+        assertEquals("+91", OtpPolicy.DEFAULT_COUNTRY_CODE)
+    }
     
     // =========================================
     // OTP FORMAT TESTS
@@ -55,7 +64,7 @@ class OtpUtilityTest {
     
     @Test
     fun `OTP expiry should be 5 minutes from creation`() {
-        val fiveMinutesMs = 5 * 60 * 1000L
+        val fiveMinutesMs = OtpPolicy.OTP_EXPIRY_MS
         val beforeTime = System.currentTimeMillis()
         val expiresAt = beforeTime + fiveMinutesMs
         val afterTime = System.currentTimeMillis()
@@ -72,7 +81,7 @@ class OtpUtilityTest {
     
     @Test
     fun `isExpired should return false for future expiry`() {
-        val futureTime = System.currentTimeMillis() + 300000
+        val futureTime = System.currentTimeMillis() + OtpPolicy.OTP_EXPIRY_MS
         assertFalse(isExpired(futureTime))
     }
     
@@ -103,7 +112,7 @@ class OtpUtilityTest {
     
     @Test
     fun `max attempts should be 5`() {
-        val maxAttempts = 5
+        val maxAttempts = OtpPolicy.MAX_ATTEMPTS
         assertTrue(hasExceededAttempts(6, maxAttempts))
         assertFalse(hasExceededAttempts(5, maxAttempts))
         assertFalse(hasExceededAttempts(1, maxAttempts))
@@ -112,10 +121,10 @@ class OtpUtilityTest {
     
     @Test
     fun `remaining attempts calculation`() {
-        assertEquals(4, remainingAttempts(1, 5))
-        assertEquals(3, remainingAttempts(2, 5))
-        assertEquals(0, remainingAttempts(5, 5))
-        assertEquals(0, remainingAttempts(6, 5))
+        assertEquals(4, remainingAttempts(1, OtpPolicy.MAX_ATTEMPTS))
+        assertEquals(3, remainingAttempts(2, OtpPolicy.MAX_ATTEMPTS))
+        assertEquals(0, remainingAttempts(5, OtpPolicy.MAX_ATTEMPTS))
+        assertEquals(0, remainingAttempts(6, OtpPolicy.MAX_ATTEMPTS))
     }
     
     // =========================================
@@ -123,23 +132,23 @@ class OtpUtilityTest {
     // =========================================
     
     private fun generateTestOtp(): String {
-        return String.format("%06d", kotlin.random.Random.nextInt(100000, 999999))
+        return OtpUtils.generateOtp()
     }
-    
+
     private fun isExpired(expiresAt: Long): Boolean {
-        return System.currentTimeMillis() > expiresAt
+        return OtpUtils.isExpired(expiresAt)
     }
-    
+
     private fun otpMatches(storedOtp: String, enteredOtp: String): Boolean {
         return storedOtp == enteredOtp
     }
-    
+
     private fun hasExceededAttempts(attempts: Int, maxAttempts: Int): Boolean {
-        return attempts > maxAttempts
+        return OtpUtils.hasExceededAttempts(attempts, maxAttempts)
     }
-    
+
     private fun remainingAttempts(currentAttempts: Int, maxAttempts: Int): Int {
-        return (maxAttempts - currentAttempts).coerceAtLeast(0)
+        return OtpUtils.remainingAttempts(currentAttempts, maxAttempts)
     }
 }
 

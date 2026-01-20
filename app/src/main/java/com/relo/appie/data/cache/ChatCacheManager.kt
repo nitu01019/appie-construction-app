@@ -29,7 +29,6 @@ import javax.inject.Singleton
  * └─────────────────────────────────────────────────────────────────────────────────────────────────┘
  * 
  * CACHE TYPES:
- * - Global Chat: managers/{managerId}/global_chat_messages
  * - Project Chat: projects/{projectId}/chat_messages
  * - Chat List: List of all chats with last message preview
  * 
@@ -54,113 +53,6 @@ class ChatCacheManager @Inject constructor() {
     }
     
     private val mutex = Mutex()
-    
-    // ═══════════════════════════════════════════════════════════════════════════════════════════════
-    // GLOBAL CHAT CACHE
-    // Key: managerId
-    // ═══════════════════════════════════════════════════════════════════════════════════════════════
-    
-    private val globalChatCache = mutableMapOf<String, ChatCacheEntry>()
-    private val _globalChatFlow = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
-    val globalChatFlow: StateFlow<Map<String, List<Message>>> = _globalChatFlow.asStateFlow()
-    
-    /**
-     * Get cached global chat messages
-     * Returns immediately if cache is valid
-     */
-    suspend fun getGlobalChatMessages(managerId: String): List<Message>? {
-        return mutex.withLock {
-            val entry = globalChatCache[managerId]
-            if (entry != null && !entry.isExpired()) {
-                android.util.Log.d(TAG, "✅ Global chat cache HIT for $managerId (${entry.messages.size} messages)")
-                entry.messages
-            } else {
-                android.util.Log.d(TAG, "❌ Global chat cache MISS for $managerId")
-                globalChatCache.remove(managerId)
-                null
-            }
-        }
-    }
-    
-    /**
-     * Check if global chat has valid cache
-     */
-    suspend fun hasValidGlobalChatCache(managerId: String): Boolean {
-        return mutex.withLock {
-            val entry = globalChatCache[managerId]
-            entry != null && !entry.isExpired() && entry.messages.isNotEmpty()
-        }
-    }
-    
-    /**
-     * Update global chat cache with new messages
-     * Called by Firestore listener for real-time updates
-     */
-    suspend fun updateGlobalChatCache(managerId: String, messages: List<Message>) {
-        mutex.withLock {
-            // Keep only last MAX_MESSAGES_PER_CHAT messages
-            val trimmedMessages = messages.takeLast(MAX_MESSAGES_PER_CHAT)
-            
-            globalChatCache[managerId] = ChatCacheEntry(
-                messages = trimmedMessages,
-                timestamp = System.currentTimeMillis()
-            )
-            
-            // Update flow for reactive UI
-            _globalChatFlow.value = _globalChatFlow.value.toMutableMap().apply {
-                this[managerId] = trimmedMessages
-            }
-            
-            android.util.Log.d(TAG, "✅ Global chat cache UPDATED for $managerId (${trimmedMessages.size} messages)")
-            
-            // Evict old caches if too many
-            evictOldCaches(globalChatCache)
-        }
-    }
-    
-    /**
-     * Add a single message to global chat cache (for optimistic UI updates)
-     */
-    suspend fun addMessageToGlobalCache(managerId: String, message: Message) {
-        mutex.withLock {
-            val entry = globalChatCache[managerId]
-            if (entry != null) {
-                val updatedMessages = (entry.messages + message).takeLast(MAX_MESSAGES_PER_CHAT)
-                globalChatCache[managerId] = entry.copy(
-                    messages = updatedMessages,
-                    timestamp = System.currentTimeMillis()
-                )
-                
-                _globalChatFlow.value = _globalChatFlow.value.toMutableMap().apply {
-                    this[managerId] = updatedMessages
-                }
-                
-                android.util.Log.d(TAG, "✅ Added message to global cache: ${message.messageId}")
-            }
-        }
-    }
-    
-    /**
-     * Update a single message in global chat cache
-     */
-    suspend fun updateMessageInGlobalCache(managerId: String, updatedMessage: Message) {
-        mutex.withLock {
-            val entry = globalChatCache[managerId]
-            if (entry != null) {
-                val updatedMessages = entry.messages.map { 
-                    if (it.messageId == updatedMessage.messageId) updatedMessage else it 
-                }
-                globalChatCache[managerId] = entry.copy(
-                    messages = updatedMessages,
-                    timestamp = System.currentTimeMillis()
-                )
-                
-                _globalChatFlow.value = _globalChatFlow.value.toMutableMap().apply {
-                    this[managerId] = updatedMessages
-                }
-            }
-        }
-    }
     
     // ═══════════════════════════════════════════════════════════════════════════════════════════════
     // PROJECT CHAT CACHE
@@ -275,7 +167,7 @@ class ChatCacheManager @Inject constructor() {
     
     data class ChatPreview(
         val chatId: String,
-        val chatType: String, // "global" or "project"
+        val chatType: String, // "project"
         val name: String,
         val lastMessage: String?,
         val lastMessageTime: Long?,
@@ -333,16 +225,6 @@ class ChatCacheManager @Inject constructor() {
     /**
      * Invalidate specific chat cache
      */
-    suspend fun invalidateGlobalChat(managerId: String) {
-        mutex.withLock {
-            globalChatCache.remove(managerId)
-            _globalChatFlow.value = _globalChatFlow.value.toMutableMap().apply {
-                remove(managerId)
-            }
-            android.util.Log.d(TAG, "🗑️ Invalidated global chat cache for $managerId")
-        }
-    }
-    
     suspend fun invalidateProjectChat(projectId: String) {
         mutex.withLock {
             projectChatCache.remove(projectId)
@@ -367,12 +249,10 @@ class ChatCacheManager @Inject constructor() {
      */
     suspend fun clearAll() {
         mutex.withLock {
-            globalChatCache.clear()
             projectChatCache.clear()
             chatListCache = null
             chatListCacheTime = 0L
             
-            _globalChatFlow.value = emptyMap()
             _projectChatFlow.value = emptyMap()
             _chatListFlow.value = emptyList()
             
@@ -404,7 +284,6 @@ class ChatCacheManager @Inject constructor() {
             |═══════════════════════════════════════
             |CHAT CACHE STATISTICS
             |═══════════════════════════════════════
-            |Global Chats Cached: ${globalChatCache.size}
             |Project Chats Cached: ${projectChatCache.size}
             |Chat List Cached: ${chatListCache?.size ?: 0}
             |═══════════════════════════════════════

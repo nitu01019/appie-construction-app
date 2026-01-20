@@ -348,6 +348,91 @@ class WorkerViewModel @Inject constructor(
         _saveWorkerState.value = UiState.Empty
     }
     
+    /**
+     * Add companion (simplified version for AddCompanionScreen)
+     * Creates a basic worker/companion with minimal required fields
+     */
+    fun addWorker(
+        name: String,
+        phone: String,
+        skills: List<String> = emptyList(),
+        dailyWage: Double = 0.0
+    ) {
+        viewModelScope.launch {
+            try {
+                val userId = auth.currentUser?.uid
+                if (userId == null) {
+                    _saveWorkerState.value = UiState.Error("User not logged in")
+                    return@launch
+                }
+                
+                if (name.isBlank()) {
+                    _saveWorkerState.value = UiState.Error("Name is required")
+                    return@launch
+                }
+                
+                if (phone.length != 10) {
+                    _saveWorkerState.value = UiState.Error("Valid 10-digit phone number is required")
+                    return@launch
+                }
+                
+                _saveWorkerState.value = UiState.Loading
+                
+                // Map skills to specialization if provided
+                val specialization = if (skills.isNotEmpty()) {
+                    when (skills.first().lowercase()) {
+                        "mason", "rajmistri" -> WorkerSpecialization.MASON
+                        "carpenter", "badhai" -> WorkerSpecialization.CARPENTER
+                        "electrician", "bijli" -> WorkerSpecialization.ELECTRICIAN
+                        "plumber" -> WorkerSpecialization.PLUMBER
+                        "painter" -> WorkerSpecialization.PAINTER
+                        "supervisor" -> WorkerSpecialization.SUPERVISOR
+                        "driver" -> WorkerSpecialization.DRIVER
+                        else -> WorkerSpecialization.HELPER
+                    }
+                } else {
+                    WorkerSpecialization.HELPER
+                }
+                
+                val worker = Worker(
+                    contractorId = userId,
+                    userId = userId,
+                    name = name,
+                    phone = phone,
+                    dailyWage = if (dailyWage > 0) dailyWage else 500.0, // Default wage
+                    status = WorkerStatus.ACTIVE,
+                    specialization = specialization
+                )
+                
+                workerRepository.addWorker(worker, null).collect { resource ->
+                    when (resource) {
+                        is Resource.Loading -> {
+                            _saveWorkerState.value = UiState.Loading
+                        }
+                        is Resource.Success -> {
+                            val savedWorker = resource.data
+                            if (savedWorker != null) {
+                                _saveWorkerState.value = UiState.Success(savedWorker.workerId)
+                                // Refresh workers list
+                                loadWorkers()
+                            }
+                        }
+                        is Resource.Error -> {
+                            _saveWorkerState.value = UiState.Error(
+                                resource.message ?: "Failed to add companion"
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _saveWorkerState.value = UiState.Error(e.message ?: "Failed to add companion")
+            }
+        }
+    }
+    
+    // Alias for AddCompanionScreen compatibility
+    val addWorkerState: StateFlow<UiState<String>> = saveWorkerState
+    
     // ═══════════════════════════════════════════════════════════════════════════════
     // OPTIMIZATION: Search with debouncing
     // ═══════════════════════════════════════════════════════════════════════════════

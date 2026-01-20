@@ -2,13 +2,16 @@ package com.relo.appie.domain.model
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
  * Expense model - Simplified for contractor use
+ * @Immutable - Compose stability optimization for expense lists
  */
+@Immutable
 data class Expense(
     val expenseId: String = "",
     val userId: String = "",

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,8 @@ import androidx.lifecycle.viewModelScope
 import com.relo.appie.data.local.preferences.NotificationCachePreferences
 import com.relo.appie.data.local.preferences.NotificationCachePreferences.CachedNotification
 import com.relo.appie.data.local.preferences.NotificationCachePreferences.NotificationType
+import com.relo.appie.presentation.components.notification.SwipeableNotificationItem
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -113,12 +116,10 @@ class NotificationCenterViewModel @Inject constructor(
 @Composable
 fun NotificationCenterScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToGlobalChat: () -> Unit = {},
     onNavigateToProjectChat: (String, String) -> Unit = { _, _ -> },
     viewModel: NotificationCenterViewModel = hiltViewModel()
 ) {
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
-    val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
     
     var showClearAllDialog by remember { mutableStateOf(false) }
     
@@ -211,12 +212,17 @@ fun NotificationCenterScreen(
                 }
             }
         } else {
+            // 🚀 Optimized LazyColumn with smooth scrolling
+            val listState = rememberLazyListState()
+            
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                flingBehavior = rememberSmoothFlingBehavior()
             ) {
                 // Today's notifications
                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
@@ -226,7 +232,7 @@ fun NotificationCenterScreen(
                 }
                 
                 if (todayNotifications.isNotEmpty()) {
-                    item {
+                    item(key = "today_header") {
                         Text(
                             text = "Today / आज",
                             fontSize = 14.sp,
@@ -240,24 +246,31 @@ fun NotificationCenterScreen(
                         items = todayNotifications,
                         key = { it.id }
                     ) { notification ->
-                        NotificationItem(
-                            notification = notification,
-                            onDelete = { viewModel.deleteNotification(notification.id) },
-                            onClick = {
-                                viewModel.markAsRead(notification.id)
-                                when (notification.type) {
-                                    NotificationType.GLOBAL_CHAT_MESSAGE -> onNavigateToGlobalChat()
-                                    NotificationType.PROJECT_CHAT_MESSAGE -> {
-                                        val projectId = notification.data["projectId"] ?: ""
-                                        val projectName = notification.data["projectName"] ?: "Project"
-                                        if (projectId.isNotEmpty()) {
-                                            onNavigateToProjectChat(projectId, projectName)
+                        // 🚀 Swipe-to-dismiss wrapper - swipe left to delete
+                        SwipeableNotificationItem(
+                            onDismiss = { viewModel.deleteNotification(notification.id) },
+                            onSnooze = null, // No snooze for contractor side
+                            enableSnooze = false
+                        ) {
+                            NotificationItem(
+                                notification = notification,
+                                onDelete = { viewModel.deleteNotification(notification.id) },
+                                onClick = {
+                                    viewModel.markAsRead(notification.id)
+                                    when (notification.type) {
+                                        NotificationType.GLOBAL_CHAT_MESSAGE -> { /* Global chat removed */ }
+                                        NotificationType.PROJECT_CHAT_MESSAGE -> {
+                                            val projectId = notification.data["projectId"] ?: ""
+                                            val projectName = notification.data["projectName"] ?: "Project"
+                                            if (projectId.isNotEmpty()) {
+                                                onNavigateToProjectChat(projectId, projectName)
+                                            }
                                         }
+                                        else -> { /* No navigation for other types */ }
                                     }
-                                    else -> { /* No navigation for other types */ }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
                 
@@ -268,7 +281,7 @@ fun NotificationCenterScreen(
                 }
                 
                 if (earlierNotifications.isNotEmpty()) {
-                    item {
+                    item(key = "earlier_header") {
                         Text(
                             text = "Earlier / पहले",
                             fontSize = 14.sp,
@@ -282,29 +295,36 @@ fun NotificationCenterScreen(
                         items = earlierNotifications,
                         key = { it.id }
                     ) { notification ->
-                        NotificationItem(
-                            notification = notification,
-                            onDelete = { viewModel.deleteNotification(notification.id) },
-                            onClick = {
-                                viewModel.markAsRead(notification.id)
-                                when (notification.type) {
-                                    NotificationType.GLOBAL_CHAT_MESSAGE -> onNavigateToGlobalChat()
-                                    NotificationType.PROJECT_CHAT_MESSAGE -> {
-                                        val projectId = notification.data["projectId"] ?: ""
-                                        val projectName = notification.data["projectName"] ?: "Project"
-                                        if (projectId.isNotEmpty()) {
-                                            onNavigateToProjectChat(projectId, projectName)
+                        // 🚀 Swipe-to-dismiss wrapper - swipe left to delete
+                        SwipeableNotificationItem(
+                            onDismiss = { viewModel.deleteNotification(notification.id) },
+                            onSnooze = null,
+                            enableSnooze = false
+                        ) {
+                            NotificationItem(
+                                notification = notification,
+                                onDelete = { viewModel.deleteNotification(notification.id) },
+                                onClick = {
+                                    viewModel.markAsRead(notification.id)
+                                    when (notification.type) {
+                                        NotificationType.GLOBAL_CHAT_MESSAGE -> { /* Global chat removed */ }
+                                        NotificationType.PROJECT_CHAT_MESSAGE -> {
+                                            val projectId = notification.data["projectId"] ?: ""
+                                            val projectName = notification.data["projectName"] ?: "Project"
+                                            if (projectId.isNotEmpty()) {
+                                                onNavigateToProjectChat(projectId, projectName)
+                                            }
                                         }
+                                        else -> { /* No navigation for other types */ }
                                     }
-                                    else -> { /* No navigation for other types */ }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
                 
                 // Bottom spacing
-                item { Spacer(modifier = Modifier.height(32.dp)) }
+                item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(32.dp)) }
             }
         }
     }

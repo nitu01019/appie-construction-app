@@ -1,10 +1,14 @@
 package com.relo.appie.presentation.ui.companion
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,32 +29,61 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.relo.appie.presentation.theme.DeepNavy
 import com.relo.appie.presentation.theme.DeepPurple
 import com.relo.appie.presentation.components.WorkerCardSkeleton
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
 import java.text.SimpleDateFormat
 import java.util.*
+import com.relo.appie.util.rememberHapticFeedback
+import com.relo.appie.util.HapticType
 
-// WhatsApp Colors
+// 🚀 Premium easing for smooth animations
+private val SmoothEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// 🚀 COMPANION CHAT LIST SCREEN - Optimized for Butter-Smooth Performance + Haptic Feedback
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// Performance Optimizations:
+// 1. LazyColumn with stable keys for efficient diffing
+// 2. Remember callbacks to prevent unnecessary recompositions
+// 3. Lifecycle-aware state collection (pauses when not visible)
+// 4. Extracted composables for better recomposition boundaries
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+
+// WhatsApp Colors - Cached for performance
 private val WhatsAppGreen = Color(0xFF075E54)
 private val WhatsAppChatBg = Color(0xFFF7F8FA)
 
 /**
- * Companion Chat List Screen
+ * 🚀 Companion Chat List Screen - OPTIMIZED
  * 
- * Shows WhatsApp-style list:
- * 1. Global Chat (always first)
- * 2. Project A Chat
- * 3. Project B Chat
- * ... (auto-added when assigned to projects)
+ * Shows WhatsApp-style list of project chats
+ * (auto-added when assigned to projects)
+ * 
+ * Performance: Butter-smooth scrolling with stable keys and remembered callbacks
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompanionChatListScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToGlobalChat: () -> Unit,
     onNavigateToProjectChat: (String, String) -> Unit,
     viewModel: CompanionChatListViewModel = hiltViewModel()
 ) {
-    // OPTIMIZATION: Lifecycle-aware state collection
+    // 🚀 OPTIMIZATION: Lifecycle-aware state collection - pauses when not visible
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    
+    // 🚀 OPTIMIZATION: Remember list state for smooth scrolling and position retention
+    val listState = rememberLazyListState()
+    
+    // 📳 HAPTIC: Initialize haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
+    // 🚀 OPTIMIZATION: Remember navigation callbacks with haptic feedback
+    val rememberedOnNavigateBack = remember { 
+        {
+            haptic.light()  // 📳 Light haptic on back
+            onNavigateBack()
+        }
+    }
+    val rememberedOnNavigateToProjectChat = remember { onNavigateToProjectChat }
     
     Scaffold(
         topBar = {
@@ -63,7 +97,7 @@ fun CompanionChatListScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = rememberedOnNavigateBack) {
                         Icon(
                             Icons.Default.ArrowBack,
                             contentDescription = "Back",
@@ -94,67 +128,116 @@ fun CompanionChatListScreen(
                     repeat(5) { WorkerCardSkeleton() }
                 }
             } else {
+                // 🚀 OPTIMIZATION: Derive empty state to avoid unnecessary recomposition
+                val isEmpty by remember(uiState.projectChats) {
+                    derivedStateOf { uiState.projectChats.isEmpty() }
+                }
+                
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize()
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { clip = true }, // 🚀 GPU acceleration
+                    // 🚀 OPTIMIZATION: Content padding for smooth edge scrolling
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    flingBehavior = rememberSmoothFlingBehavior() // 🚀 Butter-smooth scrolling
                 ) {
-                    // Always show Global Chat first
-                    item {
-                        ChatListItem(
-                            title = "Global Chat",
-                            subtitle = "Manager announcements",
-                            icon = Icons.Default.Announcement,
-                            iconBackgroundColor = WhatsAppGreen,
-                            unreadCount = uiState.globalChatUnreadCount,
-                            lastMessageTime = uiState.globalChatLastMessageTime,
-                            onClick = {
-                                // Auto-clear badge when opening chat
-                                viewModel.markChatAsRead("", isGlobalChat = true)
-                                onNavigateToGlobalChat()
-                            }
-                        )
-                        Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 0.5.dp)
-                    }
-                    
-                    // Show project chats
-                    items(uiState.projectChats, key = { it.projectId }) { projectChat ->
-                        ChatListItem(
-                            title = projectChat.projectName,
-                            subtitle = projectChat.lastMessage ?: "No messages yet",
-                            icon = Icons.Default.Construction,
-                            iconBackgroundColor = DeepPurple,
-                            unreadCount = projectChat.unreadCount,
-                            lastMessageTime = projectChat.lastMessageTime,
-                            onClick = {
+                    // 🚀 Show project chats with STAGGERED ANIMATIONS
+                    itemsIndexed(
+                        items = uiState.projectChats,
+                        key = { _, chat -> chat.projectId } // 🚀 Stable keys for efficient diffing
+                    ) { index, projectChat ->
+                        // 🚀 Staggered entry animation
+                        var isVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(index * 50L) // 50ms stagger
+                            isVisible = true
+                        }
+                        
+                        // 🚀 OPTIMIZATION: Remember click handler per item with haptic
+                        val onItemClick = remember(projectChat.projectId, projectChat.projectName) {
+                            {
+                                haptic.medium()  // 📳 Medium haptic on chat item tap
                                 // Auto-clear badge when opening chat
                                 viewModel.markChatAsRead(projectChat.projectId, isGlobalChat = false)
-                                onNavigateToProjectChat(
+                                rememberedOnNavigateToProjectChat(
                                     projectChat.projectId,
                                     projectChat.projectName
                                 )
                             }
-                        )
-                        Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 0.5.dp)
-                    }
-                    
-                    // Empty state if no project chats
-                    if (uiState.projectChats.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "No project chats yet",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.Gray
+                        }
+                        
+                        AnimatedVisibility(
+                            visible = isVisible,
+                            enter = fadeIn(
+                                animationSpec = tween(300, easing = FastOutSlowInEasing)
+                            ) + slideInHorizontally(
+                                initialOffsetX = { 100 }, // Slide from right
+                                animationSpec = tween(350, easing = SmoothEasing)
+                            )
+                        ) {
+                            Column {
+                                ChatListItem(
+                                    title = projectChat.projectName,
+                                    subtitle = projectChat.lastMessage ?: "No messages yet",
+                                    icon = Icons.Default.Construction,
+                                    iconBackgroundColor = DeepPurple,
+                                    unreadCount = projectChat.unreadCount,
+                                    lastMessageTime = projectChat.lastMessageTime,
+                                    onClick = onItemClick
+                                )
+                                Divider(
+                                    color = Color.LightGray.copy(alpha = 0.3f),
+                                    thickness = 0.5.dp
                                 )
                             }
                         }
                     }
+                    
+                    // Empty state if no project chats
+                    if (isEmpty) {
+                        item(key = "empty_state") {
+                            CompanionChatEmptyState()
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 🚀 Extracted empty state for better recomposition performance
+ */
+@Composable
+private fun CompanionChatEmptyState() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                Icons.Default.Chat,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp),
+                tint = Color.Gray.copy(alpha = 0.5f)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                "No project chats yet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.Gray
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "You'll see chats when assigned to projects",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray.copy(alpha = 0.7f)
+            )
         }
     }
 }
@@ -287,9 +370,7 @@ private fun formatTime(timestamp: Long): String {
 
 data class CompanionChatListUiState(
     val isLoading: Boolean = false,
-    val globalChatUnreadCount: Int = 0,
-    val globalChatLastMessage: String? = null,
-    val globalChatLastMessageTime: Long? = null,
+    // Global chat removed - only project chats needed
     val projectChats: List<ProjectChatItem> = emptyList()
 )
 

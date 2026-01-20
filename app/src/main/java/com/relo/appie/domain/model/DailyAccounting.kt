@@ -1,12 +1,15 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
  * DailyAccounting - Stores daily expense and income totals
  * Enables voice-based quick accounting
+ * @Immutable - Compose stability optimization for dashboard
  */
+@Immutable
 data class DailyAccounting(
     val id: String = "",
     val userId: String = "",
@@ -24,7 +27,9 @@ data class DailyAccounting(
 
 /**
  * Individual accounting entry with amount and timestamp
+ * @Immutable - Compose stability optimization
  */
+@Immutable
 data class AccountingEntry(
     val amount: Double = 0.0,
     val timestamp: Long = System.currentTimeMillis(),
@@ -33,7 +38,9 @@ data class AccountingEntry(
 
 /**
  * Monthly accounting summary
+ * @Immutable - Compose stability optimization
  */
+@Immutable
 data class MonthlyAccounting(
     val month: Int = 0,
     val year: Int = 0,

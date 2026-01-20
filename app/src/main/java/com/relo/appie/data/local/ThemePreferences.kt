@@ -42,4 +42,13 @@ class ThemePreferences @Inject constructor(
             preferences[IS_DARK_MODE] = isDark
         }
     }
+    
+    /**
+     * Clear all theme preferences (for logout)
+     */
+    suspend fun clearAll() {
+        context.dataStore.edit { preferences ->
+            preferences.clear()
+        }
+    }
 }

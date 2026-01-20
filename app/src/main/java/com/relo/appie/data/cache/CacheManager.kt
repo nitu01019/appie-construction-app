@@ -254,7 +254,8 @@ class CacheManager @Inject constructor(
                 key = key,
                 data = gson.toJson(data),
                 timestamp = System.currentTimeMillis(),
-                durationMs = CACHE_DURATION_OFFLINE // Longer duration for offline
+                // Use longer duration for disk cache (offline support)
+                durationMs = maxOf(durationMs, CACHE_DURATION_OFFLINE)
             )
             file.writeText(gson.toJson(diskEntry))
         } catch (e: Exception) {

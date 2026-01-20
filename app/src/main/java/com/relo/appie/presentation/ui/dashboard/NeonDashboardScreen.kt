@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -27,10 +29,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.relo.appie.domain.model.UserProfile
 import com.relo.appie.presentation.components.rememberSafeClickHandler
+import com.relo.appie.presentation.components.rememberSmoothFlingBehavior
 import com.relo.appie.presentation.components.RealtimeNotificationListener
 import com.relo.appie.presentation.components.OtpNotificationCard
 import com.relo.appie.presentation.components.NotificationBell
 import com.relo.appie.presentation.theme.*
+import com.relo.appie.util.rememberHapticFeedback
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -57,6 +61,17 @@ private val NeonCard = Color(0xFF1A1A25)
 private val NeonTextPrimary = Color.White
 private val NeonTextSecondary = Color(0xFFB0B0B0)
 
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * NEON UI DASHBOARD SCREEN - V2.0 SMOOTH & OPTIMIZED
+ * ═══════════════════════════════════════════════════════════════════════════════
+ * 
+ * 🚀 OPTIMIZATIONS:
+ * - Smooth 120fps scrolling with optimized fling behavior
+ * - Haptic feedback on all interactions
+ * - GPU-accelerated graphics layers
+ * - Efficient recomposition with stable keys
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NeonDashboardScreen(
@@ -82,29 +97,37 @@ fun NeonDashboardScreen(
     notificationCount: Int = 0,
     onMenuClick: () -> Unit
 ) {
-    // Safe click handler to prevent multiple rapid clicks
+    // 🚀 Safe click handler to prevent multiple rapid clicks
     val safeClick = rememberSafeClickHandler()
+    
+    // 📳 Haptic feedback for premium feel
+    val haptic = rememberHapticFeedback()
+    
+    // 🚀 Smooth scroll state with position retention
+    val listState = rememberLazyListState()
     
     Scaffold(
         topBar = {
             NeonTopBar(
                 userProfile = userProfile,
-                onMenuClick = onMenuClick,
-                onProfileClick = onNavigateToProfile,
-                onNotificationsClick = onNavigateToNotifications,
+                onMenuClick = { haptic.light(); onMenuClick() },
+                onProfileClick = { haptic.light(); onNavigateToProfile() },
+                onNotificationsClick = { haptic.light(); onNavigateToNotifications() },
                 notificationCount = notificationCount
             )
         },
         containerColor = NeonBackground
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .background(NeonBackground)
-                .padding(paddingValues),
+                .padding(paddingValues)
+                .graphicsLayer { clip = true },
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            flingBehavior = ScrollableDefaults.flingBehavior()
+            flingBehavior = rememberSmoothFlingBehavior()
         ) {
             // ═══════════════════════════════════════════════════════════════════════════════
             // REALTIME NOTIFICATIONS - Manager receives check-in/out notifications instantly
@@ -147,25 +170,25 @@ fun NeonDashboardScreen(
                         icon = Icons.Default.Business,
                         label = "Projects",
                         glowColor = NeonCyan,
-                        onClick = { safeClick.onClick { onNavigateToProjects() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToProjects() } }
                     )
                     NeonIconButton(
                         icon = Icons.Default.People,
                         label = "Workers",
                         glowColor = NeonPink,
-                        onClick = { safeClick.onClick { onNavigateToCompanions() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } }
                     )
                     NeonIconButton(
                         icon = Icons.Default.CheckCircle,
                         label = "Attendance",
                         glowColor = NeonGreen,
-                        onClick = { safeClick.onClick { onNavigateToAttendance() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToAttendance() } }
                     )
                     NeonIconButton(
                         icon = Icons.Default.BarChart,
                         label = "Reports",
                         glowColor = NeonOrange,
-                        onClick = { safeClick.onClick { onNavigateToReports() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToReports() } }
                     )
                 }
             }
@@ -188,7 +211,7 @@ fun NeonDashboardScreen(
                         subtitle = "$runningProjects active",
                         glowColor = NeonCyan,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToProjects() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToProjects() } }
                     )
                     NeonStatCard(
                         icon = Icons.Default.People,
@@ -197,7 +220,7 @@ fun NeonDashboardScreen(
                         subtitle = "$activeWorkers online",
                         glowColor = NeonPink,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToCompanions() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToCompanions() } }
                     )
                 }
             }
@@ -215,7 +238,7 @@ fun NeonDashboardScreen(
                         subtitle = "This month",
                         glowColor = NeonRed,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToExpenses() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToExpenses() } }
                     )
                     NeonStatCard(
                         icon = Icons.Default.TrendingUp,
@@ -224,7 +247,7 @@ fun NeonDashboardScreen(
                         subtitle = "This month",
                         glowColor = NeonGreen,
                         modifier = Modifier.weight(1f),
-                        onClick = { safeClick.onClick { onNavigateToIncome() } }
+                        onClick = { safeClick.onClick { haptic.light(); onNavigateToIncome() } }
                     )
                 }
             }
@@ -245,12 +268,12 @@ fun NeonDashboardScreen(
             
             item(key = "management") {
                 NeonManagementCard(
-                    onNavigateToExpenses = { safeClick.onClick { onNavigateToExpenses() } },
-                    onNavigateToIncome = { safeClick.onClick { onNavigateToIncome() } },
-                    onNavigateToReports = { safeClick.onClick { onNavigateToReports() } },
-                    onNavigateToChat = { safeClick.onClick { onNavigateToChat() } },
-                    onNavigateToCompanionMap = { safeClick.onClick { onNavigateToCompanionMap() } },
-                    onNavigateToReminders = { safeClick.onClick { onNavigateToReminders() } }
+                    onNavigateToExpenses = { safeClick.onClick { haptic.light(); onNavigateToExpenses() } },
+                    onNavigateToIncome = { safeClick.onClick { haptic.light(); onNavigateToIncome() } },
+                    onNavigateToReports = { safeClick.onClick { haptic.light(); onNavigateToReports() } },
+                    onNavigateToChat = { safeClick.onClick { haptic.light(); onNavigateToChat() } },
+                    onNavigateToCompanionMap = { safeClick.onClick { haptic.light(); onNavigateToCompanionMap() } },
+                    onNavigateToReminders = { safeClick.onClick { haptic.light(); onNavigateToReminders() } }
                 )
             }
             

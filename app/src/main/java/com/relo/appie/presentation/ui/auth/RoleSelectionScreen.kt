@@ -3,17 +3,12 @@ package com.relo.appie.presentation.ui.auth
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.BusinessCenter
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,22 +23,20 @@ import androidx.compose.ui.unit.sp
 // Premium Colors
 private val BgDark = Color(0xFF0F111A)
 private val CardBg = Color(0xFF22283A)
-private val ContractorColor = Color(0xFF00C6FF)
-private val CompanionColor = Color(0xFFF7971E)
-private val FindWorkColor = Color(0xFF8E2DE2)
-private val HirerColor = Color(0xFF4CAF50)
-private val DashboardColor = Color(0xFFE91E63) // Pink for Dashboard
+private val ManagerColor = Color(0xFF00C6FF)    // Blue for Manager
+private val CompanionColor = Color(0xFFF7971E)  // Orange for Companion
 
 /**
- * Premium Role Selection Screen - Simplified & Stable
+ * Premium Role Selection Screen - Manager & Companion Only
  */
 @Composable
 fun RoleSelectionScreen(
     onContractorSelected: () -> Unit,
     onCompanionSelected: () -> Unit,
-    onFindWorkSelected: () -> Unit,
-    onHirerSelected: () -> Unit,
-    onDashboardSelected: () -> Unit = {}
+    // Legacy params - kept for backward compatibility
+    @Suppress("UNUSED_PARAMETER") onFindWorkSelected: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onHirerSelected: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onDashboardSelected: () -> Unit = {}
 ) {
     var animationTriggered by remember { mutableStateOf(false) }
     val alpha by animateFloatAsState(
@@ -65,93 +58,69 @@ fun RoleSelectionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .graphicsLayer { this.alpha = alpha }
+                .graphicsLayer { this.alpha = alpha },
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(80.dp))
             
-            // Header
+            // Header - Centered
             Text(
                 text = "Welcome to Appiey",
-                fontSize = 32.sp,
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Select your role to continue.",
+                text = "Select your role to continue",
                 fontSize = 16.sp,
                 color = Color.White.copy(alpha = 0.6f)
             )
             
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(60.dp))
             
-            // Cards
+            // Only 2 Cards - Manager & Companion
             Column(
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 RoleCard(
                     title = "Manager",
-                    subtitle = "Manage projects & workforce",
+                    subtitle = "Manage projects, workforce & track attendance",
                     icon = Icons.Default.Business,
-                    accentColor = ContractorColor,
+                    accentColor = ManagerColor,
                     onClick = onContractorSelected
                 )
                 
                 RoleCard(
                     title = "Companion",
-                    subtitle = "Track attendance & earnings",
+                    subtitle = "Check-in, track attendance & view earnings",
                     icon = Icons.Default.Person,
                     accentColor = CompanionColor,
                     onClick = onCompanionSelected
-                )
-                
-                RoleCard(
-                    title = "Find Work",
-                    subtitle = "Discover opportunities nearby",
-                    icon = Icons.Default.Search,
-                    accentColor = FindWorkColor,
-                    onClick = onFindWorkSelected
-                )
-                
-                RoleCard(
-                    title = "Hire People",
-                    subtitle = "Post jobs & find workers",
-                    icon = Icons.Default.BusinessCenter,
-                    accentColor = HirerColor,
-                    onClick = onHirerSelected
-                )
-                
-                RoleCard(
-                    title = "My Dashboard",
-                    subtitle = "Manage bookings & earnings",
-                    icon = Icons.Default.Dashboard,
-                    accentColor = DashboardColor,
-                    onClick = onDashboardSelected
                 )
             }
             
             Spacer(modifier = Modifier.weight(1f))
             
-            // Footer
+            // Footer - Centered
             Row(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.padding(bottom = 32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.3f),
-                    modifier = Modifier.size(14.dp)
+                    tint = Color.White.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Secure & Reliable Platform",
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.3f)
+                    fontSize = 13.sp,
+                    color = Color.White.copy(alpha = 0.4f)
                 )
             }
         }

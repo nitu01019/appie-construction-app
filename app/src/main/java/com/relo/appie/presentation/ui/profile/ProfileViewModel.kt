@@ -86,11 +86,9 @@ class ProfileViewModel @Inject constructor(
                     )
                 if (profile != null) {
                         _profileState.value = UiState.Success(profile)
-                        // Profile complete if: has name AND (has email OR has phone)
-                        // Email login: already has email, needs name + phone
-                        // Phone login: already has phone, needs name + email
-                        val hasRequiredFields = profile.name.isNotBlank() && 
-                            (profile.email.isNotBlank() || profile.phone.isNotBlank())
+                        // Profile complete if: has name AND phone (both required)
+                        // Email is from login, name and phone must be entered by user
+                        val hasRequiredFields = profile.name.isNotBlank() && profile.phone.isNotBlank()
                         _isProfileComplete.value = hasRequiredFields
                         if (profile.profilePhoto.isNotBlank()) {
                             profilePhotoCache.cachePhotoUrl(uid, profile.profilePhoto)
@@ -108,9 +106,8 @@ class ProfileViewModel @Inject constructor(
                     )
                     if (contractor != null) {
                         _profileState.value = UiState.Success(contractor)
-                        // Profile complete if: has name AND (has email OR has phone)
-                        val hasRequiredFields = contractor.name.isNotBlank() && 
-                            (contractor.email.isNotBlank() || contractor.phone.isNotBlank())
+                        // Profile complete if: has name AND phone (both required)
+                        val hasRequiredFields = contractor.name.isNotBlank() && contractor.phone.isNotBlank()
                         _isProfileComplete.value = hasRequiredFields
                         if (contractor.profilePhoto.isNotBlank()) {
                             profilePhotoCache.cachePhotoUrl(uid, contractor.profilePhoto)

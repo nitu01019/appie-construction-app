@@ -166,6 +166,8 @@ class ReadReceiptService @Inject constructor(
      * 2. Update SENT → DELIVERED first (double gray tick ✓✓)
      * 3. Update to READ (double blue tick ✓✓)
      * 
+     * FIX: Now directly updates status field to "READ" for instant blue tick on sender's side
+     * 
      * @param projectId The project ID
      * @param userId The current user's ID
      * @param senderId Don't mark own messages
@@ -178,6 +180,8 @@ class ReadReceiptService @Inject constructor(
     ) {
         serviceScope.launch {
             try {
+                android.util.Log.d(TAG, "🔵 markAllProjectMessagesAsReadAsync: projectId=$projectId, userId=$userId")
+                
                 // Query messages NOT sent by this user
                 val query = firestore
                     .collection(PROJECTS_COLLECTION)
@@ -187,41 +191,59 @@ class ReadReceiptService @Inject constructor(
                     .limit(100) // Limit to prevent huge reads
                 
                 val snapshot = query.get().await()
+                android.util.Log.d(TAG, "📝 Found ${snapshot.documents.size} messages from other users")
                 
-                // Separate messages by current status
-                val sentMessages = mutableListOf<String>()
-                val unreadMessages = mutableListOf<String>()
+                // Find messages that need status update to READ
+                val messagesToMarkAsRead = mutableListOf<String>()
                 
                 snapshot.documents.forEach { doc ->
                     val currentStatus = doc.getString("status") ?: "SENT"
-                    val readBy = doc.get("readBy") as? Map<*, *>
-                    val isReadByUser = readBy?.containsKey(userId) == true
+                    val messageSenderId = doc.getString("senderId") ?: ""
                     
-                    // If status is SENT, first mark as DELIVERED
-                    if (currentStatus == "SENT") {
-                        sentMessages.add(doc.id)
-                    }
+                    android.util.Log.d(TAG, "   📄 Message ${doc.id}: status=$currentStatus, senderId=$messageSenderId")
                     
-                    // If not yet read by this user, mark as READ
-                    if (!isReadByUser) {
-                        unreadMessages.add(doc.id)
+                    // Mark as READ if status is not already READ
+                    if (currentStatus != "READ") {
+                        messagesToMarkAsRead.add(doc.id)
                     }
                 }
                 
-                // Step 1: Mark SENT messages as DELIVERED (batch)
-                if (sentMessages.isNotEmpty()) {
-                    markProjectMessagesAsDelivered(projectId, sentMessages)
-                    android.util.Log.d(TAG, "✓✓ Marked ${sentMessages.size} messages as DELIVERED")
-                }
-                
-                // Step 2: Mark unread messages as READ (batch)
-                if (unreadMessages.isNotEmpty()) {
-                    markProjectMessagesAsRead(projectId, unreadMessages, userId)
-                    android.util.Log.d(TAG, "✓✓ (blue) Marked ${unreadMessages.size} messages as READ")
+                // Batch update all messages to READ status
+                if (messagesToMarkAsRead.isNotEmpty()) {
+                    android.util.Log.d(TAG, "🔵 Updating ${messagesToMarkAsRead.size} messages to READ status")
+                    
+                    messagesToMarkAsRead.chunked(BATCH_SIZE).forEach { batch ->
+                        val writeBatch = firestore.batch()
+                        
+                        batch.forEach { messageId ->
+                            val messageRef = firestore
+                                .collection(PROJECTS_COLLECTION)
+                                .document(projectId)
+                                .collection(PROJECT_CHAT_MESSAGES)
+                                .document(messageId)
+                            
+                            // Update BOTH status field AND readBy map for complete tracking
+                            writeBatch.update(
+                                messageRef,
+                                mapOf(
+                                    "status" to "READ",
+                                    "readAt" to FieldValue.serverTimestamp(),
+                                    "readBy.$userId" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        
+                        writeBatch.commit().await()
+                    }
+                    
+                    android.util.Log.d(TAG, "✅✅ (BLUE) Successfully marked ${messagesToMarkAsRead.size} messages as READ")
+                } else {
+                    android.util.Log.d(TAG, "✅ All messages already READ")
                 }
                 
             } catch (e: Exception) {
-                android.util.Log.e(TAG, "Failed to mark all project messages: ${e.message}")
+                android.util.Log.e(TAG, "❌ Failed to mark all project messages: ${e.message}")
+                e.printStackTrace()
             }
         }
     }

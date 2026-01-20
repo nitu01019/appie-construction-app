@@ -2,6 +2,8 @@ package com.relo.appie.data.session
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -174,9 +176,69 @@ class CompanionSessionManager @Inject constructor(
     
     /**
      * Clear session on logout
+     * Sends logout notification to manager before clearing session data
      */
     fun clearSession() {
+        // Send logout notification BEFORE clearing session (we need the data)
+        sendLogoutNotificationToManager()
+        
         prefs.edit().clear().apply()
         Log.d(TAG, "Session cleared")
+    }
+    
+    /**
+     * Send notification to manager when companion logs out
+     */
+    private fun sendLogoutNotificationToManager() {
+        try {
+            val workerId = getWorkerId()
+            val workerName = getWorkerName()
+            val contractorId = getContractorId()
+            
+            if (contractorId.isNullOrEmpty() || workerId.isNullOrEmpty()) {
+                Log.w(TAG, "⚠️ No contractorId or workerId - skipping logout notification")
+                return
+            }
+            
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val timeString = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val notificationId = "logout_${workerId}_${today}_${System.currentTimeMillis()}"
+            
+            val notification = hashMapOf(
+                "type" to "INFO",  // General info notification
+                "priority" to "normal",
+                "title" to "🔴 ${workerName ?: "Companion"} is Offline",
+                "message" to "${workerName ?: "Companion"} logged out at $timeString",
+                "read" to false,
+                "timestamp" to Timestamp.now(),
+                "companionId" to workerId,
+                "companionName" to (workerName ?: ""),
+                "actionPayload" to hashMapOf(
+                    "companionId" to workerId,
+                    "companionName" to (workerName ?: ""),
+                    "logoutTime" to System.currentTimeMillis().toString(),
+                    "action" to "COMPANION_LOGOUT"
+                )
+            )
+            
+            // Fire-and-forget for logout (user is leaving anyway)
+            FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(contractorId)
+                .collection("notifications")
+                .document(notificationId)
+                .set(notification)
+                .addOnSuccessListener {
+                    Log.d(TAG, "✅ Logout notification sent to manager: $contractorId")
+                }
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "❌ Failed to send logout notification: ${e.message}")
+                }
+                
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Logout notification error: ${e.message}")
+        }
     }
 }

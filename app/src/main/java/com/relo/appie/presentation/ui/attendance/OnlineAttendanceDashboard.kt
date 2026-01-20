@@ -181,7 +181,10 @@ fun OnlineAttendanceDashboard(
                             EmptyStateCard("No attendance activity yet")
                         }
                     } else {
-                        items(notifications.take(5)) { notification ->
+                        items(
+                            items = notifications.take(5),
+                            key = { "${it.companionName}_${it.time}" }
+                        ) { notification ->
                             ActivityNotificationCard(
                                 companionName = notification.companionName,
                                 action = notification.action,

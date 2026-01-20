@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.relo.appie.data.local.preferences.NotificationCachePreferences
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -119,7 +119,7 @@ fun NotificationBellWithCache(
     badgeColor: Color = Color(0xFFEF4444),
     badgeTextColor: Color = Color.White
 ) {
-    val unreadCount by notificationCache.unreadCount.collectAsState(initial = 0)
+    val unreadCount by notificationCache.unreadCount.collectAsStateWithLifecycle(initialValue = 0)
     
     NotificationBell(
         unreadCount = unreadCount,

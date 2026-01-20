@@ -55,6 +55,7 @@ class LocationUploader @Inject constructor(
      * For live tracking, use OnDemandLocationManager instead.
      * For attendance, use forceUploadForAttendance() below.
      */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun uploadLocation(locationResult: LocationResult.Success): Boolean {
         // ═══════════════════════════════════════════════════════════════════════════
         // ⚠️ BLOCKED: Continuous location uploads disabled!

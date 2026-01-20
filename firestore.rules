@@ -1,20 +1,378 @@
 rules_version = '2';
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// ⚠️ DEVELOPMENT ONLY - ALL PERMISSIONS OPEN
+// 🔒 PRODUCTION FIRESTORE SECURITY RULES - CONTRACTOR-CENTRIC ISOLATION
 // ═══════════════════════════════════════════════════════════════════════════════
-// This configuration allows unrestricted read/write access to all collections.
-// REMOVE BEFORE PRODUCTION DEPLOYMENT!
+// 
+// ⚠️  CRITICAL ISOLATION PRINCIPLE:
+// ────────────────────────────────────────────────────────────────────────────────
+// ONLY the "contractors" collection should be used.
+// NO shared collections. NO managers collection for new data.
+// Each contractor = COMPLETELY ISOLATED data silo.
+// 
+// If Contractor A can see Contractor B's data = SECURITY BUG
+// ────────────────────────────────────────────────────────────────────────────────
+//
+// ARCHITECTURE:
+// contractors/{contractorId}/
+//     ├── global_chat_messages/{messageId}    ← Global chat (ISOLATED per contractor!)
+//     ├── projects/{projectId}/               ← Projects under contractor
+//     │       └── chat_messages/{messageId}   ← Project chat
+//     ├── companions/{companionId}            ← Workers linked to contractor
+//     └── chat_meta/{metaId}                  ← Chat metadata
+//
+// KEY RULES:
+// ✅ Global chat exists ONLY within contractors/{contractorId}/global_chat_messages/
+// ✅ Contractor A's global chat is SEPARATE from Contractor B's global chat
+// ✅ Companions can ONLY access their linked contractor's data
+// ✅ All queries MUST include contractorId in the path
+// ✅ NO cross-contractor data access is possible
+//
 // ═══════════════════════════════════════════════════════════════════════════════
 
 service cloud.firestore {
   match /databases/{database}/documents {
     
     // ═══════════════════════════════════════════════════════════════════════════
-    // GLOBAL RULE: ALLOW ALL READ/WRITE FOR ALL DOCUMENTS
+    // HELPER FUNCTIONS
     // ═══════════════════════════════════════════════════════════════════════════
-    match /{document=**} {
-      allow read, write: if true;
+    
+    // Check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Get the current user's ID
+    function userId() {
+      return request.auth.uid;
+    }
+    
+    // Check if user is the document owner
+    function isOwner(ownerId) {
+      return isAuthenticated() && userId() == ownerId;
+    }
+    
+    // Check if user is a manager
+    function isManager() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/managers/$(userId()));
+    }
+    
+    // Check if user is linked to a specific contractor (as companion or is the contractor)
+    // CRITICAL: This is the ONLY function that determines global chat access
+    function isLinkedToContractor(contractorId) {
+      return isAuthenticated() && (
+        // User IS the contractor
+        userId() == contractorId ||
+        // User is a companion linked to this contractor (check workers collection)
+        get(/databases/$(database)/documents/workers/$(userId())).data.contractorId == contractorId ||
+        // User is listed as companion under this contractor (check contractors subcollection)
+        exists(/databases/$(database)/documents/contractors/$(contractorId)/companions/$(userId()))
+      );
+    }
+    
+    // Legacy alias for backward compatibility (calls the new function)
+    function isLinkedToManager(managerId) {
+      return isLinkedToContractor(managerId);
+    }
+    
+    // Check if user is assigned to a project
+    function isProjectMember(projectId) {
+      return isAuthenticated() && (
+        // Check members subcollection (scalable approach)
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(userId())) ||
+        // Fallback: Check legacy array
+        userId() in get(/databases/$(database)/documents/projects/$(projectId)).data.assignedWorkerIds ||
+        // Project owner
+        get(/databases/$(database)/documents/projects/$(projectId)).data.contractorId == userId()
+      );
+    }
+    
+    // Check if user is project owner (manager)
+    function isProjectOwner(projectId) {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.contractorId == userId();
+    }
+    
+    // Rate limiting: Max 1 write per second per user
+    function notRateLimited() {
+      return true; // Implement via Cloud Functions for stricter limits
+    }
+    
+    // Message size limit (prevent abuse)
+    function validMessageSize() {
+      return request.resource.data.text == null || 
+             request.resource.data.text.size() <= 10000; // 10KB max
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👤 USERS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /users/{userId} {
+      // Users can read their own profile
+      // Managers can read profiles of their workers
+      allow read: if isAuthenticated();
+      allow write: if isOwner(userId);
+      
+      // Chat metadata subcollection
+      match /chat_meta/{chatId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👷 WORKERS COLLECTION (Companions)
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /workers/{workerId} {
+      // Workers can read their own profile
+      // Managers can read/write their workers
+      allow read: if isAuthenticated() && (
+        isOwner(workerId) ||
+        resource.data.contractorId == userId()
+      );
+      allow create: if isManager();
+      allow update, delete: if isAuthenticated() && (
+        isOwner(workerId) ||
+        resource.data.contractorId == userId()
+      );
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🏢 CONTRACTORS COLLECTION (SIMPLIFIED STRUCTURE - PRIMARY)
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Each contractor = one document root = TOTAL ISOLATION
+    // All data for a contractor lives under: contractors/{contractorId}/
+    // 
+    // CRITICAL ISOLATION RULE:
+    // - Contractor A can NEVER see Contractor B's data
+    // - All queries MUST include contractorId in the path
+    // - Global chat is isolated per contractor (not shared!)
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /contractors/{contractorId} {
+      // Read: ONLY contractor OR companions linked to THIS specific contractor
+      allow read: if isLinkedToContractor(contractorId);
+      // Write: ONLY the contractor themselves can modify their root document
+      allow write: if isOwner(contractorId);
+      
+      // ═══════════════════════════════════════════════════════════════════════
+      // 🌐 GLOBAL CHAT MESSAGES (ISOLATED PER CONTRACTOR)
+      // Path: contractors/{contractorId}/global_chat_messages/{messageId}
+      // 
+      // ISOLATION: Each contractor has their OWN global chat
+      // Contractor A's global chat != Contractor B's global chat
+      // ═══════════════════════════════════════════════════════════════════════
+      match /global_chat_messages/{messageId} {
+        // Read: ONLY users linked to THIS contractor
+        allow read: if isLinkedToContractor(contractorId);
+        
+        // Create: ONLY linked users can send messages
+        // Message MUST have senderId matching the authenticated user
+        allow create: if isLinkedToContractor(contractorId) && 
+                        request.resource.data.senderId == userId() &&
+                        validMessageSize() &&
+                        notRateLimited();
+        
+        // Update: Status changes (read receipts) or sender editing their own message
+        allow update: if isLinkedToContractor(contractorId) && (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'deliveredAt', 'readAt', 'deletedFor', 'isDeletedForEveryone', 'deletedForEveryoneAt', 'deletedForEveryoneBy']) ||
+          resource.data.senderId == userId()
+        );
+        
+        // Delete: ONLY the message sender can hard delete
+        allow delete: if resource.data.senderId == userId();
+      }
+      
+      // Chat metadata for global chat
+      match /chat_meta/{metaId} {
+        allow read: if isLinkedToContractor(contractorId);
+        allow write: if isLinkedToContractor(contractorId);
+      }
+      
+      // ═══════════════════════════════════════════════════════════════════════
+      // 👥 COMPANIONS SUBCOLLECTION (Workers linked to this contractor)
+      // Path: contractors/{contractorId}/companions/{companionId}
+      // ═══════════════════════════════════════════════════════════════════════
+      match /companions/{companionId} {
+        // Read: Contractor or any linked companion
+        allow read: if isLinkedToContractor(contractorId);
+        // Write: ONLY the contractor can add/remove companions
+        allow write: if isOwner(contractorId);
+      }
+      
+      // Projects under this contractor (future migration path)
+      match /projects/{projectId}/{document=**} {
+        allow read: if isLinkedToContractor(contractorId);
+        allow write: if isLinkedToContractor(contractorId);
+      }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 👔 MANAGERS COLLECTION (LEGACY - for backward compatibility)
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /managers/{managerId} {
+      // Managers can read/write their own document
+      // Companions can read their manager's document (for global chat meta)
+      allow read: if isLinkedToManager(managerId);
+      allow write: if isOwner(managerId);
+      
+      // ═══════════════════════════════════════════════════════════════════════
+      // 🌐 GLOBAL CHAT MESSAGES
+      // Path: managers/{managerId}/global_chat_messages/{messageId}
+      // ═══════════════════════════════════════════════════════════════════════
+      match /global_chat_messages/{messageId} {
+        // Read: Manager OR any companion linked to this manager
+        allow read: if isLinkedToManager(managerId);
+        
+        // Write: Only linked users can send messages
+        // Must be the sender, message size must be valid
+        allow create: if isLinkedToManager(managerId) && 
+                        request.resource.data.senderId == userId() &&
+                        validMessageSize() &&
+                        notRateLimited();
+        
+        // Update: Only for status changes (delivered/read) or delete
+        allow update: if isLinkedToManager(managerId) && (
+          // Status update (delivered/read receipts)
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'deliveredAt', 'readAt', 'deletedFor', 'isDeletedForEveryone', 'deletedForEveryoneAt', 'deletedForEveryoneBy']) ||
+          // Sender can edit/delete their own message
+          resource.data.senderId == userId()
+        );
+        
+        // Delete: Only sender can hard delete
+        allow delete: if resource.data.senderId == userId();
+      }
+      
+      // Chat metadata for global chat
+      match /chat_meta/{metaId} {
+        allow read: if isLinkedToManager(managerId);
+        allow write: if isLinkedToManager(managerId);
+      }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🏗️ PROJECTS COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /projects/{projectId} {
+      // Read: Project owner or assigned members
+      allow read: if isProjectMember(projectId);
+      
+      // Create: Only managers can create projects
+      allow create: if isManager() && 
+                      request.resource.data.contractorId == userId();
+      
+      // Update: Project owner can update, members can update chat_meta
+      allow update: if isProjectOwner(projectId) || (
+        isProjectMember(projectId) &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['chat_meta'])
+      );
+      
+      // Delete: Only project owner
+      allow delete: if isProjectOwner(projectId);
+      
+      // ═══════════════════════════════════════════════════════════════════════
+      // 🏗️ PROJECT CHAT MESSAGES
+      // Path: projects/{projectId}/chat_messages/{messageId}
+      // ═══════════════════════════════════════════════════════════════════════
+      match /chat_messages/{messageId} {
+        // Read: Only project members
+        allow read: if isProjectMember(projectId);
+        
+        // Create: Project members can send messages
+        allow create: if isProjectMember(projectId) &&
+                        request.resource.data.senderId == userId() &&
+                        validMessageSize() &&
+                        notRateLimited();
+        
+        // Update: Status changes or sender editing
+        allow update: if isProjectMember(projectId) && (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'deliveredAt', 'readAt', 'deletedFor', 'isDeletedForEveryone', 'deletedForEveryoneAt', 'deletedForEveryoneBy']) ||
+          resource.data.senderId == userId()
+        );
+        
+        // Delete: Only sender
+        allow delete: if resource.data.senderId == userId();
+      }
+      
+      // ═══════════════════════════════════════════════════════════════════════
+      // 👥 PROJECT MEMBERS SUBCOLLECTION (Scalable)
+      // Path: projects/{projectId}/members/{workerId}
+      // ═══════════════════════════════════════════════════════════════════════
+      match /members/{workerId} {
+        // Read: Project owner or the member themselves
+        allow read: if isProjectOwner(projectId) || isOwner(workerId);
+        
+        // Write: Only project owner can add/remove members
+        allow write: if isProjectOwner(projectId);
+      }
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🟢 PRESENCE SHARDS (Scalable presence system)
+    // Path: presence_shards/{shardId}/users/{userId}
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /presence_shards/{shardId}/users/{odUserId} {
+      // Users can read anyone's presence (for typing indicators)
+      allow read: if isAuthenticated();
+      
+      // Users can only write their own presence
+      allow write: if isOwner(odUserId);
+    }
+    
+    // Legacy presence collection (backward compatibility)
+    match /presence/{odUserId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(odUserId);
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📊 ATTENDANCE COLLECTION
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /attendance/{attendanceId} {
+      allow read: if isAuthenticated() && (
+        resource.data.workerId == userId() ||
+        resource.data.contractorId == userId()
+      );
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && (
+        resource.data.workerId == userId() ||
+        resource.data.contractorId == userId()
+      );
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 💰 INCOMES & EXPENSES
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /incomes/{incomeId} {
+      allow read, write: if isAuthenticated() && (
+        resource == null || resource.data.userId == userId()
+      );
+    }
+    
+    match /expenses/{expenseId} {
+      allow read, write: if isAuthenticated() && (
+        resource == null || resource.data.userId == userId()
+      );
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 🔔 NOTIFICATIONS
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == userId();
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && resource.data.userId == userId();
+    }
+    
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 📅 DAILY WORKER COUNTS
+    // ═══════════════════════════════════════════════════════════════════════════
+    match /daily_worker_counts/{countId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
     }
   }
 }

@@ -113,6 +113,17 @@
             </intent-filter>
         </receiver>
         
+        <!-- WhatsApp-style Notification Action Receiver (Reply, Mark Read, Mute) -->
+        <receiver
+            android:name=".data.notification.NotificationActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.relo.appie.ACTION_REPLY" />
+                <action android:name="com.relo.appie.ACTION_MARK_READ" />
+                <action android:name="com.relo.appie.ACTION_MUTE" />
+            </intent-filter>
+        </receiver>
+        
         <!-- FileProvider for Camera Capture -->
         <provider
             android:name="androidx.core.content.FileProvider"

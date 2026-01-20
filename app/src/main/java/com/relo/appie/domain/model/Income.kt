@@ -1,5 +1,6 @@
 package com.relo.appie.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ServerTimestamp
 import java.text.SimpleDateFormat
@@ -9,6 +10,7 @@ import java.util.Locale
 
 /**
  * Income model as per PRD Feature 6: Income Management
+ * @Immutable - Compose stability optimization for income lists
  * 
  * Tracks cash/payments received from clients for construction projects.
  * Includes full date/time tracking with day of week for comprehensive reporting.
@@ -16,6 +18,7 @@ import java.util.Locale
  * @author Construction Manager Pro Team
  * @since 1.0.0
  */
+@Immutable
 data class Income(
     val incomeId: String = "",
     val userId: String = "",

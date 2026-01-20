@@ -11,11 +11,9 @@ import java.io.File
  * CHAT REPOSITORY INTERFACE - SCALABLE TO MILLIONS
  * ═══════════════════════════════════════════════════════════════════════════════
  * 
- * Supports TWO chat types only:
- * 1. GLOBAL CHAT - Manager broadcasts to all companions
- * 2. PROJECT CHAT - Group chat within a project (manager + assigned companions)
+ * Supports PROJECT CHAT - Group chat within a project (manager + assigned companions)
  * 
- * NO 1:1 private chats - all communication is either broadcast or project-scoped.
+ * NO 1:1 private chats - all communication is project-scoped.
  * 
  * SCALABILITY FEATURES:
  * ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -35,10 +33,10 @@ interface ChatRepository {
     
     /**
      * Observe all chat folders for current user
-     * Returns: Global Chat + all assigned Project chats
+     * Returns: All assigned Project chats
      * 
-     * For Manager: Shows Global Chat + all their projects
-     * For Companion: Shows Global Chat + projects they're assigned to
+     * For Manager: Shows all their projects
+     * For Companion: Shows projects they're assigned to
      */
     fun observeChatFolders(): Flow<List<ChatFolder>>
     
@@ -48,41 +46,6 @@ interface ChatRepository {
      * - If user is Companion: returns their linked manager's ID
      */
     suspend fun getManagerId(): String
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // GLOBAL CHAT (Broadcast - Manager to ALL Companions)
-    // ═══════════════════════════════════════════════════════════════════════════
-    
-    /**
-     * Observe messages in global chat (REAL-TIME)
-     * Returns last 50 messages with real-time updates.
-     * 
-     * Path: managers/{managerId}/global_chat_messages
-     */
-    fun observeGlobalMessages(): Flow<List<Message>>
-    
-    /**
-     * Load older global messages (PAGINATION)
-     * Use for infinite scroll - loads page before given timestamp.
-     */
-    suspend fun loadMoreGlobalMessages(beforeTimestamp: Long, pageSize: Int = 50): List<Message>
-    
-    /**
-     * Send message to global chat
-     * - Manager: Broadcasts to all companions
-     * - Companion: Sends to manager (visible to all in global chat)
-     */
-    suspend fun sendGlobalMessage(text: String): Result<String>
-    
-    /**
-     * Send media to global chat (image, video, audio, document)
-     */
-    suspend fun sendGlobalMedia(
-        file: File,
-        type: MessageType,
-        durationSec: Int = 0,
-        waveform: List<Int>? = null
-    ): Result<String>
 
     // ═══════════════════════════════════════════════════════════════════════════
     // PROJECT CHAT (Group Chat - Manager + Assigned Companions)
@@ -142,19 +105,9 @@ interface ChatRepository {
     // ═══════════════════════════════════════════════════════════════════════════
     
     /**
-     * Mark messages as read in global chat
-     */
-    suspend fun markGlobalMessagesAsRead(): Result<Unit>
-    
-    /**
      * Mark messages as read in project chat
      */
     suspend fun markProjectMessagesAsRead(projectId: String): Result<Unit>
-    
-    /**
-     * Get unread count for global chat
-     */
-    fun observeGlobalUnreadCount(): Flow<Int>
     
     /**
      * Get unread count for project chat

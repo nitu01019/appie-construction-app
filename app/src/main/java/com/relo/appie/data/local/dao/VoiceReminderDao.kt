@@ -34,4 +34,10 @@ interface VoiceReminderDao {
     
     @Query("DELETE FROM voice_reminders WHERE isCompleted = 1 AND createdAt < :beforeTimestamp")
     suspend fun deleteOldCompleted(beforeTimestamp: Long)
+    
+    /**
+     * Delete ALL voice reminders (for logout - complete data isolation)
+     */
+    @Query("DELETE FROM voice_reminders")
+    suspend fun deleteAll()
 }

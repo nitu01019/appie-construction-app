@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,8 +76,8 @@ fun StarredMessagesScreen(
     onNavigateToMessage: (ChatFolderType, String, String) -> Unit,
     viewModel: StarredMessagesViewModel = hiltViewModel()
 ) {
-    val starredMessages by viewModel.starredMessages.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
+    val starredMessages by viewModel.starredMessages.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     
     // Load starred messages on launch
     LaunchedEffect(userId) {
